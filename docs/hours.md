@@ -6,14 +6,15 @@ Categories: `design`, `dev`, `test`, `infra`, `eval`, `docs`, `ops/maintenance`.
 | Date | Phase / step | Category | Hours | Notes |
 |---|---|---|---|---|
 | 2026-12-05 | 1.0 – Foundations | design, dev | 1.5 | Requirements review, CLAUDE.md, phase plan, repo setup, CI, ADRs |
+| 2026-12-06 | 1.x – Redesign | design, docs | 0.5 | Single agent + verifier: ADR-0003, CLAUDE.md, revised plan for 1.3–1.4 (PR #2) |
 
 ## Totals per phase
 
 | Phase | Hours |
 |---|---|
-| 1 – Local MVP (steps 1.0–1.4) | 1.5 |
+| 1 – Local MVP (steps 1.0–1.4) | 2.0 |
 | 2 – Local evaluation | |
 | 3 – Cloud (AgentCore) | |
 | 4 – Slack | |
 | 5 – Final evaluation + TCO | |
-| **Total** | **1.5** |
+| **Total** | **2.0** |
