@@ -1,6 +1,6 @@
 # ADR-0002: Workers as tools, parallel fan-out, deterministic control loop
 
-- **Status:** accepted
+- **Status:** superseded by [ADR-0003](0003-single-agent-plus-verifier.md) (2026-12-06)
 - **Date:** 2026-12-05
 
 ## Context
