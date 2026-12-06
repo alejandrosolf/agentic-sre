@@ -75,8 +75,8 @@ Alert / @mention
 - **Control flow is deterministic code**, not agent free will: the round counter, schema validation,
   verifier gate and cost cap live in a Python pipeline.
 - **Model per role via env vars:** `AGENT_MODEL_ID`, `VERIFIER_MODEL_ID`, plus reasoning effort per
-  role (`AGENT_EFFORT`, `VERIFIER_EFFORT`; see §7 on why not temperature). Both Opus for evaluation;
-  Sonnet may be used in development to save cost.
+  role (`AGENT_EFFORT`, `VERIFIER_EFFORT`, default `high` for both; see §7 on why not temperature).
+  Both Opus for evaluation; Sonnet may be used in development to save cost.
 - **Cost cap per run** (`RUN_COST_CAP_USD`): aggregated usage is checked after every model call;
   the run aborts cleanly (recorded as `aborted_cost_cap`) if exceeded.
 
@@ -88,7 +88,7 @@ calling Bedrock directly. Minimum ports:
 |---|---|---|
 | Model | Bedrock (direct) | Bedrock (same) |
 | Tools | Local MCP servers (stdio/HTTP) | AgentCore Gateway (all tools, read-only Cedar policy) |
-| Session memory | In-process / file | AgentCore Memory (short-term only) |
+| Session memory | Local file (`runs/sessions/`) | AgentCore Memory (short-term only) |
 | Step publisher | Console | Slack (streaming + plan/task cards) |
 
 CLI accepts: scenario, an alert or a free question, and a session id (to simulate thread follow-ups).
@@ -223,9 +223,11 @@ docs/            # hours.md, architecture.md, decisions/ (ADRs)
    - 1.1 Replay format + simulated clock + scenario 1 (expected answer, 2 follow-ups), schema tests.
    - 1.2 Four local MCP servers serving scenario 1, with tests.
    - 1.3 Vertical slice: the agent end-to-end with the `logs_metrics` server (ports, Bedrock adapter,
-     structured output, console publisher, per-run metrics, cost cap, auto-grader, CLI).
-   - 1.4 Full core: remaining MCP servers, skills, verifier (+ toggle), round loop, in-process session
-     memory, request classification, CLI `--session`.
+     structured output, console publisher, per-run metrics, cost cap, auto-grader, CLI). Closes with
+     1–2 approved pilot runs on scenario 1 using Sonnet.
+   - 1.4 Full core: remaining MCP servers, skills, verifier (+ toggle), round loop, local session
+     memory **file-backed** (`runs/sessions/<id>.json`, because each CLI call is a new process),
+     request classification by the agent itself (`Diagnosis` | `PointAnswer`), CLI `--session`.
 2. **Local evaluation:** scenarios 2–5, injection variants, eval runner (15 runs + 10 follow-ups),
    pilots, set cost threshold.
 3. **Cloud (ask before every apply):** Terraform for MCP servers on Runtime as Gateway targets,
