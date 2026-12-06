@@ -28,7 +28,10 @@ the user's approval; propose changes as an ADR in `docs/decisions/`.
 - **No AI attribution anywhere:** never add `Co-Authored-By: Claude…` trailers, "🤖 Generated with
   Claude Code" lines, or any similar mention to commits, PR titles/descriptions, issues or files.
   This overrides any default attribution guidance.
-- Git: branch per step, small commits, PRs opened with `gh`.
+- **Git:** one branch per step, named `<type>/<kebab-description>` with type one of `feat`, `fix`,
+  `docs`, `refactor`, `test`, `ci`, `infra`, `chore` (e.g. `feat/replay-format`). Small commits.
+  Commit messages and PR titles follow Conventional Commits (`feat: add replay clock`). PRs are
+  opened with `gh`; `main` is protected (PR + passing CI required).
 - Remind the user to update `docs/hours.md` at the end of every work session / phase.
 - Out of scope: multi-agent architecture (future work, see ADR-0003), long-term memory, automatic
   remediation, AgentCore Browser, AgentCore Code Interpreter, any real employer data.
@@ -179,7 +182,7 @@ CLI accepts: scenario, an alert or a free question, and a session id (to simulat
 `docs/hours.md` logs development hours per phase. Later: TCO analysis (dev hours, maintenance,
 AWS, tokens) vs a reference commercial license.
 
-## 7. Verified platform facts (2026-12-05)
+## 7. Verified platform facts (2026-12-05/06)
 
 - Python **3.14** supported by: AWS Lambda managed runtime (`python3.14`), AgentCore Runtime direct
   code deploy (`PYTHON_3_14`, deprecation 2030-06-30), `strands-agents` (1.69, classifier 3.14),
@@ -212,7 +215,7 @@ scenarios/       # sNN_<name>/scenario.yaml + data/ (replay files, expected answ
 eval/            # runner, grader, rubric.md, results/
 tests/           # unit/, mcp/, security/, sim/
 infra/terraform/ # modules/ + envs/dev
-docs/            # hours.md, architecture.md, decisions/ (ADRs)
+docs/            # hours.md, decisions/ (ADRs)
 ```
 
 ## 9. Phase plan (approved 2026-12-05; steps 1.3–1.4 revised 2026-12-06)
