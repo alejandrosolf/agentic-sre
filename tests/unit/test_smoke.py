@@ -14,7 +14,7 @@ def test_python_version_is_pinned_314() -> None:
 
 
 def test_core_library_apis_exist() -> None:
-    """Guards the APIs our design relies on (see docs/decisions/0001, 0002)."""
+    """Guards the APIs our design relies on (see docs/decisions/0001, 0003)."""
     from mcp.server.mcpserver import MCPServer  # mcp 2.x name (formerly FastMCP)
     from strands import Agent
     from strands.models.bedrock import BedrockModel
