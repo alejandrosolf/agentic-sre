@@ -1,7 +1,7 @@
 [project]
 name = "agentic-sre"
 version = "0.1.0"
-description = "Read-only multi-agent AI incident response for AWS (Strands Agents + Claude on Amazon Bedrock)."
+description = "Read-only AI incident response for AWS: a single Claude agent plus an independent verifier (Strands Agents + Amazon Bedrock AgentCore)."
 readme = "README.md"
 requires-python = ">=3.14,<3.15"
 license = "MIT"
