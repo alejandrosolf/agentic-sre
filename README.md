@@ -1,8 +1,8 @@
 # agentic-sre
 
-Multi-agent AI for cloud incident response on Amazon Bedrock AgentCore. An orchestrator and
-specialized workers (Strands Agents + Claude) investigate through MCP tools and post every step in a
-Slack thread. **Read-only by design:** it diagnoses and recommends, and never executes remediation.
+AI incident response for AWS on Amazon Bedrock AgentCore. A single Claude agent (Strands Agents)
+investigates through MCP tools, an independent verifier challenges its root-cause diagnosis, and
+every step is posted in a Slack thread. **Read-only by design:** it diagnoses and recommends, and never executes remediation.
 
 Thesis artifact for the MSc in Computer Science (UAG). Research question: can an SRE team build
 this in-house, with acceptable accuracy, total cost and effort, as an alternative to buying a
@@ -14,12 +14,12 @@ commercial product?
 
 ```
 Slack alert or @mention
-  → Orchestrator (Claude Opus): classifies the request, forms hypotheses, picks workers
-  → Workers in parallel (Claude Sonnet), each with only its own MCP tools and skills
-       Telemetry (logs, metrics) · Changes (deployments) · Knowledge (tickets, runbooks)
-  → Orchestrator synthesizes (at most 2 investigation rounds)
+  → Agent (Claude Opus): classifies the request (full diagnosis, point question or follow-up)
+       and investigates with all MCP tools (logs/metrics, changes, tickets, runbooks) and skills;
+       independent tool calls run in parallel
   → Schema validation (Pydantic, deterministic)
-  → Verifier (Claude Opus): challenges every root-cause diagnosis
+  → Verifier (Claude Opus): sees only the diagnosis and its cited evidence, and challenges it;
+       on rejection the agent investigates again (at most 2 rounds)
   → Answer in the Slack thread
 ```
 
@@ -27,7 +27,9 @@ Slack alert or @mention
   local MCP servers and Bedrock directly; in the cloud it uses AgentCore Runtime, Gateway, Memory and
   Slack.
 - **Reproducible scenarios:** the MCP servers replay pre-recorded synthetic data per scenario,
-  with a simulated clock, while the agents still reason and call tools for real.
+  with a simulated clock, while the agent still reasons and calls tools for real.
+- **Why a single agent:** for this problem size, one agent with on-demand skills is cheaper and keeps
+  the reasoning coherent; see [ADR-0003](docs/decisions/0003-single-agent-plus-verifier.md).
 
 Design decisions: [CLAUDE.md](CLAUDE.md) and [docs/decisions/](docs/decisions/).
 
@@ -35,11 +37,11 @@ Design decisions: [CLAUDE.md](CLAUDE.md) and [docs/decisions/](docs/decisions/).
 
 ```
 src/agentic_sre/
-  core/          # ports, schemas, orchestrator, workers, verifier, pipeline, metrics
+  core/          # ports, schemas, agent, verifier, pipeline, metrics
   adapters/      # Bedrock, MCP, AgentCore, Slack and console implementations of the ports
   entrypoints/   # CLI, AgentCore Runtime app, Slack bridge (Lambda)
   mcp_servers/   # replay engine + logs_metrics, changes, tickets, runbooks servers
-skills/          # SKILL.md diagnostic procedures, per worker
+skills/          # diagnostic procedures, one <skill-name>/SKILL.md per skill
 scenarios/       # synthetic incident scenarios and expected answers
 eval/            # evaluation runner, grader, rubric, results
 tests/           # unit, MCP, security and simulation tests
