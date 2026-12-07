@@ -16,5 +16,6 @@ Categories: `design`, `dev`, `test`, `infra`, `eval`, `docs`, `ops/maintenance`.
 | 2 – Local evaluation | |
 | 3 – Cloud (AgentCore) | |
 | 4 – Slack | |
-| 5 – Final evaluation + TCO | |
+| 5 – Real integrations | |
+| 6 – Final evaluation + TCO | |
 | **Total** | **2.0** |
