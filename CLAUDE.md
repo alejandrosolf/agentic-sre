@@ -131,7 +131,7 @@ CLI accepts: scenario, an alert or a free question, and a session id (to simulat
     agent still reasons and really calls tools. Read-only by construction; Cedar enforces it again.
   - **real** (demo, interchangeability): official MCP servers — AWS Labs CloudWatch (stdio → hosted on
     Runtime behind Gateway), Atlassian Rovo (Jira + Confluence, OAuth 3LO via AgentCore Identity),
-    Slack (official server uses user-token OAuth; option open, see ADR-0004). A seeding script loads
+    Slack (official server with the app's User OAuth Token `xoxp-`, read-only user scopes). A seeding script loads
     each scenario into CloudWatch, Jira, Confluence and Slack with timestamps shifted to "now"
     (offset recorded for grading).
   - **Read-only with real tools, defense in depth:** read-tool allowlist (adapter/Gateway) + Cedar

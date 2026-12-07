@@ -65,23 +65,24 @@ A seeding script loads each scenario into the real services so real mode also ha
    - Endpoints differ across Atlassian sources (`/v1/mcp`, `/v1/mcp/authv2`, `/v2/mcp`); `/v1/sse` is
      no longer supported after 2026-06-30. Pick the endpoint in phase 5.
 3. **Slack** — official Slack MCP server (`https://mcp.slack.com/mcp`, Streamable HTTP).
-   - **Differs from the requested design:** its tools work with **user tokens** obtained by
-     confidential OAuth, not with the bot token. Bot tokens are mentioned only for a separate in-Slack
-     experience. The app must be directory-published or internal; unlisted apps are not allowed.
+   - Its tools work with **user tokens** obtained by confidential OAuth (verified 2026-12-06). The
+     app must be directory-published or internal; unlisted apps are not allowed (confirm in phase 5
+     that an app installed only in our workspace qualifies).
    - Read tools include read channel, read thread, search, user profile, list channels/members.
      Write tools include send/schedule message, create channel, add reactions, canvases, upload file.
-   - The archived reference server `@modelcontextprotocol/server-slack` does use a bot token, but it
-     is unmaintained and also exposes `chat:write` tools. Not acceptable.
-   - **Open decision (phase 5):** see "Slack options" below.
+   - The archived reference server `@modelcontextprotocol/server-slack` (bot token) is unmaintained
+     and exposes `chat:write` tools. Not used.
+   - **Decision (2026-12-06):** use the official Slack MCP server with the **User OAuth Token
+     (`xoxp-`)** generated in the same Slack app as the bridge and authorized by the developer. The
+     token acts as the developer, so the agent can read what the developer can read. Accepted because
+     access is read-only. (Terminology: the app's *Bot User OAuth Token*, `xoxb-`, acts as the bot,
+     not as a person; the official server needs the user token.)
+   - Least privilege comes from the token's **user scopes**, limited to reads: `channels:history`,
+     `channels:read`, `users:read` (plus `groups:history` only if private channels are needed; no
+     `im:*`/`mpim:*`), and from barriers 1–2 below. Any extra read scope required by the official
+     server's tools (e.g. search) is reviewed and recorded in phase 5. No `chat:write` user scope.
+   - The token is stored in Secrets Manager / AgentCore Identity, never in the repo.
 4. **Grafana:** out of scope (overlaps with CloudWatch); future work.
-
-#### Slack options
-
-| Option | Least privilege | Official | Notes |
-|---|---|---|---|
-| A. Official server with a user token from a dedicated service user that joins only incident channels; user scopes read-only (e.g. `channels:history`, `channels:read`, `users:read`) | Visibility = that user's channels | Yes | Recommended; needs one extra Slack user |
-| B. Official server with the developer's own user token | Sees everything the developer sees | Yes | Simplest, weakest least privilege |
-| C. Small own read-only Slack MCP server using the bridge app's bot token | Bot sees only channels it is a member of | No | Matches the original intent, but adds code and is not "official" |
 
 ### Read-only with real tools: defense in depth
 
@@ -95,7 +96,8 @@ Official servers expose write tools. Barriers, from outermost to innermost:
    as defense in depth. Verified details: actions are named `<target>___<tool>`; the resource is the
    gateway ARN, so policies are written after the gateway exists (two-phase deploy); roll out in
    log-only mode first, then enforce.
-3. **Credentials and scopes:** read-only IAM role for CloudWatch; read-only scopes for Slack;
+3. **Credentials and scopes:** read-only IAM role for CloudWatch; read-only user scopes on the Slack
+   user token;
    least-privilege Atlassian consent. The bridge app's `chat:write` belongs to the Slack bridge only and
    is never available to the agent's tools.
 
@@ -123,8 +125,8 @@ Official servers likely push the catalog past 30–50 tools, which meets ADR-000
 
 - One extra phase (5, real integrations); final evaluation moves to phase 6.
 - Priority if time runs short: CloudWatch → Jira/Confluence → Slack.
-- New external accounts (Atlassian Cloud site, possibly a Slack service user) and credentials, all
-  created only with the user's approval; secrets live in Secrets Manager / AgentCore Identity.
+- New external accounts (Atlassian Cloud site) and credentials (Atlassian OAuth, Slack user token),
+  all created only with the user's approval; secrets live in Secrets Manager / AgentCore Identity.
 - Real-mode results are not strictly reproducible (live services, shifted time); they complement,
   not replace, the replay evaluation.
 
