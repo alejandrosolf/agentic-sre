@@ -7,6 +7,7 @@ Categories: `design`, `dev`, `test`, `infra`, `eval`, `docs`, `ops/maintenance`.
 |---|---|---|---|---|
 | 2026-12-05 | 1.0 – Foundations | design, dev | 1.5 | Requirements review, CLAUDE.md, phase plan, repo setup, CI, ADRs |
 | 2026-12-06 | 1.x – Redesign | design, docs | 0.5 | Single agent + verifier: ADR-0003, CLAUDE.md, revised plan for 1.3–1.4 (PR #2) |
+| 2026-12-06 | 5 – Real integrations (planning) | design, docs | 0.5 | ADR-0004: replay/real tool modes, official MCP servers, Slack token decision (PR #4) |
 
 ## Totals per phase
 
@@ -16,6 +17,6 @@ Categories: `design`, `dev`, `test`, `infra`, `eval`, `docs`, `ops/maintenance`.
 | 2 – Local evaluation | |
 | 3 – Cloud (AgentCore) | |
 | 4 – Slack | |
-| 5 – Real integrations | |
+| 5 – Real integrations | 0.5 |
 | 6 – Final evaluation + TCO | |
-| **Total** | **2.0** |
+| **Total** | **2.5** |
