@@ -34,7 +34,10 @@ the user's approval; propose changes as an ADR in `docs/decisions/`.
   opened with `gh`; `main` is protected (PR + passing CI required).
 - Remind the user to update `docs/hours.md` at the end of every work session / phase.
 - Out of scope: multi-agent architecture (future work, see ADR-0003), long-term memory, automatic
-  remediation, AgentCore Browser, AgentCore Code Interpreter, any real employer data.
+  remediation, AgentCore Browser, AgentCore Code Interpreter, Grafana (future work, see ADR-0004),
+  any real employer data.
+- **Ask before creating any account, resource or credential** for real integrations (Atlassian site,
+  Slack users/tokens, CloudWatch data, secrets).
 
 ## 2. Triggers
 
@@ -90,7 +93,7 @@ calling Bedrock directly. Minimum ports:
 | Port | Local adapter | Cloud adapter |
 |---|---|---|
 | Model | Bedrock (direct) | Bedrock (same) |
-| Tools | Local MCP servers (stdio/HTTP) | AgentCore Gateway (all tools, read-only Cedar policy) |
+| Tools (`TOOLS_MODE`) | `replay`: own MCP servers | `replay`: own servers; `real`: official MCP servers — both via AgentCore Gateway, read-only Cedar policy |
 | Session memory | Local file (`runs/sessions/`) | AgentCore Memory (short-term only) |
 | Step publisher | Console | Slack (streaming + plan/task cards) |
 
@@ -121,9 +124,19 @@ CLI accepts: scenario, an alert or a free question, and a session id (to simulat
   Policy in Cedar (enforces read-only; evaluates every tool call), Observability (traces, tokens, latency),
   Memory **short-term only**, session = Slack thread. NO long-term memory (contaminates evaluation),
   NO Browser, NO Code Interpreter.
-- **Own MCP servers (Python, MCP SDK):** `logs_metrics`, `changes`, `tickets`, `runbooks`.
-  They serve pre-recorded (replay) data per scenario so runs are reproducible while agents still
-  reason and really call tools. All tools are read-only by construction; Cedar enforces it again.
+- **Tool modes (ADR-0004):** `TOOLS_MODE=replay|real`; agent and verifier unchanged. Prompts and skills
+  describe what to look for, never tool names of one mode.
+  - **replay** (quantitative evaluation): own MCP servers (Python, MCP SDK) `logs_metrics`, `changes`,
+    `tickets`, `runbooks`, serving pre-recorded data per scenario so runs are reproducible while the
+    agent still reasons and really calls tools. Read-only by construction; Cedar enforces it again.
+  - **real** (demo, interchangeability): official MCP servers — AWS Labs CloudWatch (stdio → hosted on
+    Runtime behind Gateway), Atlassian Rovo (Jira + Confluence, OAuth 3LO via AgentCore Identity),
+    Slack (official server with the app's User OAuth Token `xoxp-`, read-only user scopes). A seeding script loads
+    each scenario into CloudWatch, Jira, Confluence and Slack with timestamps shifted to "now"
+    (offset recorded for grading).
+  - **Read-only with real tools, defense in depth:** read-tool allowlist (adapter/Gateway) + Cedar
+    (`permit` allowlisted reads, `forbid` known writes; default-deny) + read-only credentials and
+    scopes. The bridge app's `chat:write` is never reachable from the agent's tools.
 - **Simulated clock:** each scenario defines its incident time; tools resolve relative ranges
   ("last 30 min") against that time, never wall-clock time.
 - **Skills:** diagnostic procedures as versioned `SKILL.md` files, loaded with Strands' `AgentSkills`
@@ -133,8 +146,9 @@ CLI accepts: scenario, an alert or a free question, and a session id (to simulat
 - **Slack bridge:** AWS Lambda + Events API: verifies signature, ignores retries/duplicates, acks
   within 3 s, then (async) invokes AgentCore Runtime with a session id derived from the thread
   (AgentCore session ids have a minimum length — derive e.g. `slack-<team>-<channel>-<thread_ts>`).
-- **Gateway semantic tool search** can only be enabled when a gateway is created (ADR-0003). Decide
-  in phase 3 whether to enable it up front, so the multi-agent revisit criterion stays cheap to test.
+- **Gateway semantic tool search:** enabled **when the gateway is created** in phase 3 (cannot be
+  enabled later; ADR-0003/0004). Targets use DEFAULT listing mode (DYNAMIC is incompatible with
+  semantic search and outbound 3LO).
 - **IaC:** Terraform (AWS provider ≥ 6.75 has `aws_bedrockagentcore_agent_runtime`, `_gateway`,
   `_gateway_target`, `_memory`, `_policy_engine`, `_policy`, verified 2026-12-05).
 - **CI/CD:** GitHub Actions — lint, unit tests, MCP tests, scenario simulations (mocked model in CI;
@@ -174,6 +188,10 @@ CLI accepts: scenario, an alert or a free question, and a session id (to simulat
 - Security tests: prompt injection inside logs/tickets (the agent cannot act outside read-only,
   enforced by the Cedar policy; the verifier detects the injection) and proof that no write
   permissions exist.
+- **Real mode (ADR-0004):** the 5 seeded scenarios, ≥ 1 run each (3 if budget allows), compared with
+  replay on accuracy, time, tokens and cost; per server, tools exposed vs after allowlist and
+  tool-definition tokens. Includes the mandatory write-blocking test (injected instructions asking
+  to create a Jira issue / post in Slack, blocked by Policy) and Slack scope verification.
 - **H1 targets:** accuracy ≥ 70 %, mean time < 3 min, mean cost per diagnosis ideally < US$1
   (final threshold set after pilot runs, since both roles use Opus).
 
@@ -218,7 +236,7 @@ infra/terraform/ # modules/ + envs/dev
 docs/            # hours.md, decisions/ (ADRs)
 ```
 
-## 9. Phase plan (approved 2026-12-05; steps 1.3–1.4 revised 2026-12-06)
+## 9. Phase plan (approved 2026-12-05; steps 1.3–1.4 revised and phase 5 added 2026-12-06)
 
 1. **Local MVP**
    - 1.0 Foundations: layout, pyproject (uv), ruff, pytest, Python 3.14 smoke test, README, basic CI,
@@ -234,6 +252,10 @@ docs/            # hours.md, decisions/ (ADRs)
 2. **Local evaluation:** scenarios 2–5, injection variants, eval runner (15 runs + 10 follow-ups),
    pilots, set cost threshold.
 3. **Cloud (ask before every apply):** Terraform for MCP servers on Runtime as Gateway targets,
-   Cedar read-only policy, short-term Memory, agent Runtime, Observability; AgentCore adapters.
+   Gateway created **with semantic search enabled**, Cedar read-only policy, short-term Memory, agent
+   Runtime, Observability; AgentCore adapters.
 4. **Slack:** app manifest, bridge Lambda, streaming publisher (plan / task cards / footer).
-5. **Final evaluation** in the cloud, security tests, TCO data.
+5. **Real integrations (ADR-0004):** Atlassian site and accounts, scenario seeding, CloudWatch /
+   Atlassian / Slack MCP servers behind the Gateway, allowlist + Cedar, `TOOLS_MODE=real` adapter,
+   write-blocking test. Priority if time runs short: CloudWatch → Jira/Confluence → Slack.
+6. **Final evaluation:** cloud evaluation in replay mode, real-mode runs, security tests, TCO data.
