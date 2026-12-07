@@ -2,13 +2,15 @@
 
 AI incident response for AWS on Amazon Bedrock AgentCore. A single Claude agent (Strands Agents)
 investigates through MCP tools, an independent verifier challenges its root-cause diagnosis, and
-every step is posted in a Slack thread. **Read-only by design:** it diagnoses and recommends, and never executes remediation.
+every step is posted in a Slack thread. **Read-only by design:** it diagnoses and recommends, and
+never executes remediation.
 
 Thesis artifact for the MSc in Computer Science (UAG). Research question: can an SRE team build
 this in-house, with acceptable accuracy, total cost and effort, as an alternative to buying a
 commercial product?
 
-> **Status:** early development (phase 1, local MVP). All data is synthetic.
+> **Status:** early development (phase 1, local MVP). All data is synthetic, including the data
+> seeded into real services.
 
 ## How it works
 
@@ -26,8 +28,14 @@ Slack alert or @mention
 - **Ports and adapters:** the agent core runs without Slack or AgentCore. Locally it uses a CLI,
   local MCP servers and Bedrock directly; in the cloud it uses AgentCore Runtime, Gateway, Memory and
   Slack.
-- **Reproducible scenarios:** the MCP servers replay pre-recorded synthetic data per scenario,
-  with a simulated clock, while the agent still reasons and calls tools for real.
+- **Two tool modes** (`TOOLS_MODE`), same agent and verifier
+  ([ADR-0004](docs/decisions/0004-replay-and-real-tool-modes.md)):
+  - `replay`: our own MCP servers replay pre-recorded synthetic data per scenario, with a simulated
+    clock, so evaluation runs are reproducible while the agent still reasons and calls tools for real.
+  - `real`: official MCP servers (AWS CloudWatch, Atlassian Jira/Confluence, Slack) against real
+    services, with each scenario seeded into them. Used for the demo and to show tools are swappable.
+- **Read-only, enforced in layers:** only read tools are exposed (allowlist), an AgentCore Policy
+  (Cedar) denies any other tool call, and credentials carry read-only permissions and scopes.
 - **Why a single agent:** for this problem size, one agent with on-demand skills is cheaper and keeps
   the reasoning coherent; see [ADR-0003](docs/decisions/0003-single-agent-plus-verifier.md).
 
