@@ -1,7 +1,11 @@
 # ADR-0005: Walking skeleton (Slack → Lambda → AgentCore Runtime → Opus 5.5)
 
-- **Status:** accepted
+- **Status:** accepted; model provider and model cost control amended by ADR-0006
 - **Date:** 2026-12-12
+
+> **Amended 2026-12-13 (ADR-0006):** Opus 5.5 is not available on Bedrock for this account. The
+> Runtime calls Opus 5.5 through the Claude API, authenticated with workload identity federation;
+> Bedrock is the fallback adapter. The rows and bullets below marked *(see ADR-0006)* are superseded.
 
 ## Context
 
@@ -18,7 +22,7 @@ before the replay data and the agent core are built (step 1.0b, before 1.1).
 @agent mention in Slack
   → Lambda bridge (Function URL): verify Slack signature, drop retries, ack in < 3 s
   → same Lambda, invoked asynchronously → InvokeAgentRuntime (IAM), session id derived from thread
-  → AgentCore Runtime: Strands agent, Claude Opus 5.5, no tools
+  → AgentCore Runtime: Strands agent, Claude Opus 5.5 (Claude API, ADR-0006), no tools
   → Runtime posts the answer in the Slack thread
 ```
 
@@ -44,7 +48,7 @@ before the replay data and the agent core are built (step 1.0b, before 1.1).
 |---|---|
 | AWS account / region | Existing paid account (no other resources in it), `us-east-1` |
 | Secrets | SSM Parameter Store, SecureString, standard tier (no fixed cost). Terraform creates the parameters with a placeholder and ignores value changes; real values are set with the AWS CLI, so they are never in the repo or the Terraform state |
-| Model | Claude Opus 5.5, `effort=high`; exact inference-profile ID (global or US) verified at implementation |
+| Model | Claude Opus 5.5, `effort=high` *(see ADR-0006: Claude API with workload identity federation; Bedrock is the fallback)* |
 | Runtime | Direct code deploy (zip in S3, no ECR), `PYTHON_3_14`, short idle timeout |
 | Lambda | Python 3.14, arm64, reserved concurrency 5 |
 | Function URL | Auth type NONE (Slack cannot sign SigV4); protection is the Slack signature, verified in code with a 5-minute timestamp tolerance |
@@ -56,15 +60,18 @@ before the replay data and the agent core are built (step 1.0b, before 1.1).
 
 ### Cost control
 
-- Expected cost of the skeleton: well under US$1 per month of test use. Bedrock tokens are almost
+- Expected cost of the skeleton: well under US$1 per month of test use. Model tokens are almost
   all of it (~$0.01–0.05 per short answer); Lambda, SSM and the Runtime at test volume cost cents.
 - **AWS Budget of US$5/month for the account** (the account has no other resources): alert at 80 %,
   and a **budget action at 100 %** (`APPLY_IAM_POLICY`) that attaches a policy denying Bedrock
   invocation to the Runtime role. A budget alone only notifies; the action stops spending.
+  *(See ADR-0006: model spend is billed by Anthropic and invisible to AWS Budgets; it is capped by
+  prepaid credits and a Claude Console workspace spend limit. The action also denies
+  `sts:GetWebIdentityToken`.)*
 - Not used: the native "AI budget" Bedrock block (verified 2026-12-12). It requires the management
   account of an AWS Organization with SCPs enabled and does not work in a standalone account; it also
   never blocks the management account itself.
-- When Bedrock access is denied, the Runtime answers in the thread "Monthly budget limit reached."
+- When model access is denied (or a spend limit is hit, ADR-0006), the Runtime answers in the thread "Monthly budget limit reached."
   instead of failing silently.
 - How the IAM-policy action is reversed when the next budget period starts (automatically or by
   hand) is verified at implementation and documented in the setup guide. Billing data lags by

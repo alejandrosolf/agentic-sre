@@ -48,9 +48,9 @@ ignore = []
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
-addopts = "-ra --strict-markers -m \"not bedrock\""
+addopts = "-ra --strict-markers -m \"not live_model\""
 asyncio_mode = "auto"
 asyncio_default_fixture_loop_scope = "function"
 markers = [
-    "bedrock: calls Amazon Bedrock for real (costs money; never runs in default CI)",
+    "live_model: calls a real model (Claude API or Bedrock; costs money; never runs in default CI)",
 ]
