@@ -4,6 +4,9 @@
 - **Date:** 2026-12-06
 - **Related:** [ADR-0003](0003-single-agent-plus-verifier.md) (single agent + verifier; criterion for
   on-demand tool loading)
+- **Amended by:** [ADR-0007](0007-propose-never-apply-pr-remediation.md) (2026-12-13): one authorized
+  write flow (pull requests on the demo infra repo, called by pipeline code) and a sixth server,
+  `github` (replay and official). The defense in depth below still denies every other write.
 
 ## Context
 
