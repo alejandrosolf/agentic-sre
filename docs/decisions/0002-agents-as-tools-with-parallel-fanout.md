@@ -40,3 +40,10 @@ one turn run concurrently (per-tool event order preserved; cross-tool events may
   turn in which each worker started, so sequential dispatch can be detected and measured.
 - If this proves unreliable in pilots, the full-diagnosis path can switch to an explicit fan-out
   (e.g. `asyncio.gather` over the workers, or a Strands Graph), without touching workers or verifier.
+
+## Sources (consulted 2026-12-05)
+
+- Strands, multi-agent patterns — graph workflows: https://strandsagents.com/docs/learning/multi-agent-patterns-graph-workflows/
+- Strands, tool executors (`ConcurrentToolExecutor`): https://strandsagents.com/docs/user-guide/concepts/tools/executors/
+- AWS Open Source Blog, Strands Agents 1.0 multi-agent orchestration: https://aws.amazon.com/blogs/opensource/introducing-strands-agents-1-0-production-ready-multi-agent-orchestration-made-simple
+- AWS Builder Center, multi-agent patterns in Strands (secondary): https://builder.aws.com/content/3Ecodd9aFqsG1SAkQKmqZ2KxPiP/5-multi-agent-patterns-in-strands-agents-which-one-and-when
