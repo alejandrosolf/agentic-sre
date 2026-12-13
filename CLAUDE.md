@@ -28,6 +28,11 @@ the user's approval; propose changes as an ADR in `docs/decisions/`.
   names, commit messages) **and so are the system's answers in Slack**. Rationale (for the thesis):
   SRE teams today are typically international and English is their main working language.
 - Tooling: `uv` (deps + lockfile), `ruff` (lint + format), `pytest`. Python version per §7.
+- **Always use the `ponytail` skill (level `full`) when writing code**, and **run `ponytail-review`
+  on the branch before opening or updating a PR**; report its findings and fix only the ones the
+  user picks. Both are vendored in `.claude/skills/` (dev-only; the agent's skills are in `skills/`).
+  The architecture decisions in this file (e.g. ports and adapters) take precedence over the skill's
+  "no abstraction" rule.
 - **No AI attribution anywhere:** never add `Co-Authored-By: Claude…` trailers, "🤖 Generated with
   Claude Code" lines, or any similar mention to commits, PR titles/descriptions, issues or files.
   This overrides any default attribution guidance.
@@ -249,6 +254,7 @@ eval/            # runner, grader, rubric.md, results/
 tests/           # unit/, mcp/, security/, sim/
 infra/terraform/ # modules/ + envs/dev
 docs/            # hours.md, decisions/ (ADRs)
+.claude/skills/  # Claude Code dev skills (ponytail, ponytail-review), vendored, MIT
 ```
 
 ## 9. Phase plan (approved 2026-12-05; revised 2026-12-06 and 2026-12-12)
