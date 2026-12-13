@@ -38,16 +38,35 @@ for reading only.
 
 ### Who opens the PR: the pipeline, not the model
 
-The model only writes the `recommended_fix` diff inside its structured `Diagnosis`. When the
-conditions above hold, **pipeline code** opens the PR with the GitHub tools: create the branch, write
-the files, create the PR. It uses exactly the diff the verifier approved.
+The model writes **all of the PR's content** as data in its structured `Diagnosis`, and **pipeline
+code** performs the actions. The split is *what is written* (the model) versus *who acts* (code).
+When the conditions above hold, the pipeline opens the PR with the GitHub tools (create the branch,
+write the files, create the PR), using exactly the `recommended_fix` the verifier approved.
 
-- The model's tool list never contains a write tool. So an injected instruction cannot make it
-  write, even if it would follow one.
-- The PR content is byte-for-byte what was reviewed. It cannot drift between the verifier's
-  approval and the PR.
-- The PR body is rendered from a template by code. It contains the Slack thread link, a summary of
-  the cited evidence, the verifier's verdict and reason, and the incident id.
+**`recommended_fix` fields (written by the model):**
+
+| Field | Content | Used for |
+|---|---|---|
+| `diff` | Unified diff against the demo infra repo | The files pushed to the branch |
+| `title` | Conventional Commits title of what changes, e.g. `fix: raise payments-api memory limit to 1 GiB` | PR title |
+| `commit_message` | Conventional Commits subject plus a body: what changes and why | Commit message |
+| `rationale` | Why this change fixes the root cause, its risk, and how to verify it after merging | PR description, main section |
+| `branch_slug` | Short kebab-case description, e.g. `raise-payments-memory-limit` | Branch name |
+
+**Added by code (from data the pipeline already holds, never copied by the model):**
+- the branch name, `agent/<incident-id>-<branch_slug>`;
+- in the PR description, under the model's `rationale`: the Slack thread link, a summary of the
+  cited evidence, the verifier's verdict and reason, and the incident id;
+- the `ai-generated` label, added by a workflow in the demo repo (barrier 5).
+
+Why the model does not open the PR itself:
+- **Its tool list never contains a write tool.** An injected instruction cannot make it call one,
+  or call one with another repo, branch or diff.
+- **What was approved is what gets published.** The verifier reviews the whole `recommended_fix`:
+  diff, title, commit message, rationale and slug. The PR is byte-for-byte that content and cannot
+  drift between the approval and the PR.
+- **Traceability does not depend on the model:** the thread link, verdict and incident id cannot be
+  omitted or invented.
 
 ### Where: a separate demo infrastructure repository
 
@@ -94,7 +113,14 @@ Evaluation stays reproducible and offline.
    - it touches only allowed paths: never `.github/**`, `CODEOWNERS`, or files that look like
      secrets or credentials;
    - it stays under a size limit;
-   - the branch name is exactly `agent/<incident-id>`.
+   - `title` and the `commit_message` subject follow Conventional Commits and stay within length
+     limits;
+   - `branch_slug` matches `^[a-z0-9]+(-[a-z0-9]+)*$` and has a maximum length, so the branch is
+     always `agent/<incident-id>-<branch_slug>`;
+   - `rationale` and `commit_message` contain no links (the only link, the Slack thread, is added
+     by code) and stay within length limits.
+
+   If any check fails, no PR is opened, and the thread says why.
 1. **GitHub App with minimum permissions**, installed only on `agentic-sre-demo-infra`:
    - repository permissions: `contents: write`, `pull_requests: write`, plus the mandatory
      `metadata: read`;
@@ -115,7 +141,7 @@ Evaluation stays reproducible and offline.
      `contents: write`, which the app has. The ruleset is what makes that call fail.
    - A pull request author cannot approve their own pull request, so the app cannot satisfy the
      review rule.
-3. **Branches `agent/<incident-id>` only, and CI without secrets on them:**
+3. **Branches `agent/<incident-id>-<slug>` only, and CI without secrets on them:**
    - The pipeline only creates that pattern, and Cedar enforces it again (barrier 4). Phase 5 also
      evaluates a ruleset that restricts branch creation outside `agent/**`.
    - Workflows triggered by pull requests from a branch **in the same repository receive the
@@ -184,9 +210,11 @@ Evaluation stays reproducible and offline.
   thesis. Every tool remains read-only except the three PR-flow tools, which only the pipeline calls
   and only on one repo.
 - **Schema and verifier:**
-  - `Diagnosis` gains an optional `recommended_fix` (diff, target files, rationale);
+  - `Diagnosis` gains an optional `recommended_fix` (`diff`, `title`, `commit_message`,
+    `rationale`, `branch_slug`);
   - the verifier also checks that the fix addresses the approved root cause, is minimal, and
-    touches nothing sensitive.
+    touches nothing sensitive, and that its title, commit message and rationale describe the
+    change accurately and carry no injected instructions.
 - **More work:**
   - a sixth replay MCP server (`github`);
   - expected fixes and repo snapshots per scenario;

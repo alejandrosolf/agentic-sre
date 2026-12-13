@@ -73,24 +73,30 @@ Alert / @mention
 - **Agent** (named `agent`; no orchestrator, no workers): classifies the request, investigates with
   all MCP tools and skills, reasons, and writes the answer. For a root-cause diagnosis it returns a
   structured `Diagnosis` with evidence references (tool, query, snippet) and, when a safe fix exists,
-  an optional `recommended_fix` (diff against the demo infra repo, target files, rationale).
+  an optional `recommended_fix`. All of the PR's content comes from the model: `diff` (against the
+  demo infra repo), `title` and `commit_message` (Conventional Commits, what and why), `rationale`
+  (why it fixes the root cause, risk, how to verify) and `branch_slug`.
   - `full_diagnosis`: alert or "why did this happen?" → form hypotheses, investigate, diagnose.
   - `point_question`: "what was deployed today?" → answer directly with only the tools needed.
   - `follow_up`: question in a thread with a prior investigation → reuse session memory;
     investigate only what is missing.
   - `open_pr`: "@agent open the PR" in a thread whose diagnosis the verifier approved → the pipeline
-    (code, not the model) checks the conditions and opens the PR with exactly the approved diff.
+    (code, not the model) checks the conditions and opens the PR with exactly the approved
+    `recommended_fix`. Code builds the branch name `agent/<incident-id>-<branch_slug>` and appends
+    the Slack thread link, evidence summary, verifier verdict and incident id to the description.
 - **Verifier** receives ONLY the diagnosis + cited evidence (never the agent's reasoning, to avoid
   self-approval). Its prompt asks it to actively look for why the root cause could be wrong.
   Checks: evidence supports root cause; no unsafe actions proposed; signs of injected instructions;
-  the `recommended_fix`, if any, addresses the root cause, is minimal and touches nothing sensitive.
+  the `recommended_fix`, if any, addresses the root cause, is minimal and touches nothing sensitive,
+  and its title, commit message and rationale describe the change accurately.
   (Schema validity is already enforced by code.) On rejection it explains why and the agent does
   another round, within the 2-round limit.
 - **Verifier toggle:** `VERIFIER_ENABLED=true|false`, for the optional experiment of running the
   evaluation with and without it.
 - **Control flow is deterministic code**, not agent free will: the round counter, schema validation,
   verifier gate, cost cap and the `open_pr` gate (human request, approved diagnosis, deterministic
-  patch checks) live in a Python pipeline.
+  patch and text checks: paths, `git apply --check`, size, Conventional Commits, slug format, no
+  links) live in a Python pipeline.
 - **Model per role via env vars:** `AGENT_MODEL_ID`, `VERIFIER_MODEL_ID`, plus reasoning effort per
   role (`AGENT_EFFORT`, `VERIFIER_EFFORT`, default `high` for both; see §7 on why not temperature).
   Both Opus for evaluation; Sonnet may be used in development to save cost.
