@@ -15,6 +15,9 @@ the user's approval; propose changes as an ADR in `docs/decisions/`.
 - **No code before the current phase plan is approved.** Work in small steps with clear commits.
 - **Verify fast-moving APIs before using them** (Strands Agents, AgentCore, Slack, MCP SDK, Terraform
   AWS provider). Never invent signatures. Record what was verified, and when, in the relevant ADR.
+- **Every ADR ends with a `Sources` section** listing every doc and article consulted, with URLs and
+  the date range consulted; official docs first, community sources marked as secondary. The user
+  needs them as thesis references (academic papers on agents, models, MCP and skills come later).
 - **Ask before creating any AWS resource** (Terraform apply, AgentCore, Lambda, etc.).
   Calling Bedrock during development is allowed, always under the per-run cost cap.
 - **Synthetic data only.** No real employer data, names, hostnames, accounts or tickets.
@@ -29,7 +32,8 @@ the user's approval; propose changes as an ADR in `docs/decisions/`.
   Claude Code" lines, or any similar mention to commits, PR titles/descriptions, issues or files.
   This overrides any default attribution guidance.
 - **Git:** one branch per step, named `<type>/<kebab-description>` with type one of `feat`, `fix`,
-  `docs`, `refactor`, `test`, `ci`, `infra`, `chore` (e.g. `feat/replay-format`). Small commits.
+  `docs`, `refactor`, `test`, `ci`, `infra`, `chore` (e.g. `feat/replay-format`). **Medium-sized
+  commits**: each one a coherent unit (e.g. all app code of a step with its tests), not micro-commits.
   Commit messages and PR titles follow Conventional Commits (`feat: add replay clock`). PRs are
   opened with `gh`; `main` is protected (PR + passing CI required).
 - Remind the user to update `docs/hours.md` at the end of every work session / phase.
@@ -143,18 +147,29 @@ CLI accepts: scenario, an alert or a free question, and a session id (to simulat
   plugin. Flat layout, one folder per skill in the standard Agent Skills format:
   `skills/<skill-name>/SKILL.md` (e.g. `oom-diagnosis`, `bad-deploy-diagnosis`,
   `slow-dependency-diagnosis`, `cert-config-diagnosis`). Written in step 1.4.
-- **Slack bridge:** AWS Lambda + Events API: verifies signature, ignores retries/duplicates, acks
-  within 3 s, then (async) invokes AgentCore Runtime with a session id derived from the thread
-  (AgentCore session ids have a minimum length — derive e.g. `slack-<team>-<channel>-<thread_ts>`).
+- **Slack bridge:** AWS Lambda with a **Function URL (no API Gateway)** + Events API: verifies the
+  Slack signature, ignores retries/duplicates, acks within 3 s, then (async self-invoke) invokes
+  AgentCore Runtime via IAM with a session id derived from the thread (AgentCore session ids have a
+  minimum length — derive e.g. `slack-<team>-<channel>-<thread_ts>`). **The Runtime posts to Slack**,
+  not the Lambda (ADR-0005). Slack cannot call the Runtime directly (SigV4/JWT vs Slack HMAC).
+- **Secrets:** SSM Parameter Store SecureString (standard tier). Terraform creates placeholders and
+  ignores values; real values are set with the AWS CLI, never in the repo or Terraform state.
 - **Gateway semantic tool search:** enabled **when the gateway is created** in phase 3 (cannot be
   enabled later; ADR-0003/0004). Targets use DEFAULT listing mode (DYNAMIC is incompatible with
   semantic search and outbound 3LO).
-- **IaC:** Terraform (AWS provider ≥ 6.75 has `aws_bedrockagentcore_agent_runtime`, `_gateway`,
-  `_gateway_target`, `_memory`, `_policy_engine`, `_policy`, verified 2026-12-05).
+- **IaC:** Terraform (AWS provider ≥ 6.75 has `aws_bedrockagentcore_agent_runtime` — including
+  direct code deploy from S3 with `PYTHON_3_14` and lifecycle settings — `_gateway`, `_gateway_target`,
+  `_memory`, `_policy_engine`, `_policy`, verified 2026-12-05/12). Region `us-east-1`. State in S3
+  with native locking, bucket from a bootstrap stack. Tag `project=agentic-sre` on every resource
+  via `default_tags`. CI applies infra after step `ci/tf-plan-apply`; the CLI is kept for bootstrap
+  and emergencies.
 - **CI/CD:** GitHub Actions — lint, unit tests, MCP tests, scenario simulations (mocked model in CI;
   real Bedrock only on manual dispatch).
-- **Cost hygiene:** no private VPC, no NAT Gateway; short CloudWatch log retention; short idle
-  timeout on Runtime sessions.
+- **Cost hygiene:** no private VPC, no NAT Gateway; short CloudWatch log retention (3 days); short
+  idle timeout on Runtime sessions; AgentCore Observability enabled only when needed; no Secrets
+  Manager / ECR when a free option exists. **AWS Budget US$5/month** (account-wide): alert at 80 %,
+  budget action at 100 % denying Bedrock invocation to the Runtime role (reversed manually); the
+  agent replies "Monthly budget limit reached." when denied.
 
 ## 5. Evaluation
 
@@ -236,11 +251,17 @@ infra/terraform/ # modules/ + envs/dev
 docs/            # hours.md, decisions/ (ADRs)
 ```
 
-## 9. Phase plan (approved 2026-12-05; steps 1.3–1.4 revised and phase 5 added 2026-12-06)
+## 9. Phase plan (approved 2026-12-05; revised 2026-12-06 and 2026-12-12)
 
 1. **Local MVP**
    - 1.0 Foundations: layout, pyproject (uv), ruff, pytest, Python 3.14 smoke test, README, basic CI,
      `.env.example`, `docs/decisions/`.
+   - 1.0b Walking skeleton (ADR-0005): Slack @mention → Lambda bridge → AgentCore Runtime (Opus 5.5,
+     no tools) → Runtime posts in the thread. Terraform bootstrap + stack, budget + action, setup
+     guide, end-to-end test with latency/tokens/cost recorded. The user runs Terraform from the CLI.
+   - 1.0c `ci/tf-plan-apply` (ADR-0005): GitHub OIDC roles (from bootstrap), plan on PRs touching
+     `infra/**` (posted as a comment), apply on merge to `main`, manual `tf-destroy` behind a
+     protected environment.
    - 1.1 Replay format + simulated clock + scenario 1 (expected answer, 2 follow-ups), schema tests.
    - 1.2 Four local MCP servers serving scenario 1, with tests.
    - 1.3 Vertical slice: the agent end-to-end with the `logs_metrics` server (ports, Bedrock adapter,
