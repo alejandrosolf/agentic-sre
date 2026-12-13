@@ -3,6 +3,9 @@
 - **Status:** accepted
 - **Date:** 2026-12-06
 - **Supersedes:** [ADR-0002](0002-agents-as-tools-with-parallel-fanout.md)
+- **Amended by:** [ADR-0007](0007-propose-never-apply-pr-remediation.md) (2026-12-13): new request
+  type `open_pr`, optional `recommended_fix` in the diagnosis, and the verifier also reviews the fix.
+  The PR is opened by pipeline code, never by the model.
 
 ## Context
 

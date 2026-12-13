@@ -2,8 +2,8 @@
 
 AI incident response for AWS on Amazon Bedrock AgentCore. A single Claude agent (Strands Agents)
 investigates through MCP tools, an independent verifier challenges its root-cause diagnosis, and
-every step is posted in a Slack thread. **Read-only by design:** it diagnoses and recommends, and
-never executes remediation.
+every step is posted in a Slack thread. **Propose, never apply:** it diagnoses and recommends, and
+can propose a fix as a pull request for a person to review and merge, but it never applies a change.
 
 Thesis artifact for the MSc in Computer Science (UAG). Research question: can an SRE team build
 this in-house, with acceptable accuracy, total cost and effort, as an alternative to buying a
@@ -17,12 +17,14 @@ commercial product?
 ```
 Slack alert or @mention
   → Agent (Claude Opus): classifies the request (full diagnosis, point question or follow-up)
-       and investigates with all MCP tools (logs/metrics, changes, tickets, runbooks) and skills;
-       independent tool calls run in parallel
+       and investigates with all read MCP tools (logs/metrics, changes, tickets, runbooks, infra
+       repo) and skills; independent tool calls run in parallel
   → Schema validation (Pydantic, deterministic)
   → Verifier (Claude Opus): sees only the diagnosis and its cited evidence, and challenges it;
        on rejection the agent investigates again (at most 2 rounds)
-  → Answer in the Slack thread
+  → Answer in the Slack thread, with the proposed fix as a diff when one applies
+  → "@agent open the PR": the pipeline opens a pull request with the approved fix in a separate
+       demo infrastructure repo; a person reviews and merges it
 ```
 
 - **Ports and adapters:** the agent core runs without Slack or AgentCore. Locally it uses a CLI,
@@ -34,8 +36,15 @@ Slack alert or @mention
     clock, so evaluation runs are reproducible while the agent still reasons and calls tools for real.
   - `real`: official MCP servers (AWS CloudWatch, Atlassian Jira/Confluence, Slack) against real
     services, with each scenario seeded into them. Used for the demo and to show tools are swappable.
-- **Read-only, enforced in layers:** only read tools are exposed (allowlist), an AgentCore Policy
-  (Cedar) denies any other tool call, and credentials carry read-only permissions and scopes.
+- **Propose, never apply, enforced in layers**
+  ([ADR-0007](docs/decisions/0007-propose-never-apply-pr-remediation.md)):
+  - The only write is opening a pull request in one demo repository. Pipeline code does it, never
+    the model, and only when a person asks in the thread after the verifier approved the
+    diagnosis.
+  - Every other tool is read-only (allowlist). An AgentCore Policy (Cedar) denies any other call.
+  - A GitHub App with minimal permissions and branch protection on `main` make merging require a
+    person.
+  - All other credentials carry read-only permissions and scopes.
 - **Why a single agent:** for this problem size, one agent with on-demand skills is cheaper and keeps
   the reasoning coherent; see [ADR-0003](docs/decisions/0003-single-agent-plus-verifier.md).
 
@@ -48,7 +57,7 @@ src/agentic_sre/
   core/          # ports, schemas, agent, verifier, pipeline, metrics
   adapters/      # Bedrock, MCP, AgentCore, Slack and console implementations of the ports
   entrypoints/   # CLI, AgentCore Runtime app, Slack bridge (Lambda)
-  mcp_servers/   # replay engine + logs_metrics, changes, tickets, runbooks servers
+  mcp_servers/   # replay engine + logs_metrics, changes, tickets, runbooks, github servers
 skills/          # diagnostic procedures, one <skill-name>/SKILL.md per skill
 scenarios/       # synthetic incident scenarios and expected answers
 eval/            # evaluation runner, grader, rubric, results
