@@ -35,6 +35,9 @@ the user's approval; propose changes as an ADR in `docs/decisions/`.
   `docs`, `refactor`, `test`, `ci`, `infra`, `chore` (e.g. `feat/replay-format`). Small commits.
   Commit messages and PR titles follow Conventional Commits (`feat: add replay clock`). PRs are
   opened with `gh`; `main` is protected (PR + passing CI required).
+- **Every PR gets the label `agentic-sre`**, in this repo and in `agentic-sre-demo-infra`:
+  `gh pr create ... --label agentic-sre`. (Agent-opened PRs in the demo repo also get `ai-generated`,
+  ADR-0007; the `agentic-sre` label is created there together with the repo.)
 - Remind the user to update `docs/hours.md` at the end of every work session / phase.
 - Out of scope: multi-agent architecture (future work, see ADR-0003), long-term memory, automatic
   remediation (applying fixes; proposing them as PRs is in scope, ADR-0007), AgentCore Browser, AgentCore Code Interpreter, Grafana (future work, see ADR-0004),
