@@ -88,6 +88,13 @@ Model port, so only the adapter and environment variables change:
     `credentials=` through `client_args`; otherwise a small Model adapter builds the client;
   - the exact error types for spend limits and empty credit;
   - the per-token prices to put in the price table.
+- **Verified 2026-12-14 (anthropic 2.20.0, strands-agents 1.69.0):** `AnthropicModel` passes
+  `client_args` to `anthropic.AsyncAnthropic(**client_args)`, which accepts
+  `credentials=WorkloadIdentityCredentials(...)`, so no custom adapter is needed. Effort goes in
+  `params={"output_config": {"effort": ...}}`. A live call to `claude-opus-5-5` through
+  `AnthropicModel` with an API key succeeded. Spend and credit errors are not documented as one
+  type. The Runtime treats 402, 403, a 400 that mentions credit or spend limits, and an
+  `AccessDenied` from STS as a budget denial. Confirm this when a limit is actually hit.
 - **For the thesis (build vs buy):**
   - Model access on a cloud provider depends on the account's history and spend, not only on the
     architecture. A new team or account can be locked out of frontier models for weeks.

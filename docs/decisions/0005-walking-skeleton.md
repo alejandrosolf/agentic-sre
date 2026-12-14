@@ -85,6 +85,20 @@ before the replay data and the agent core are built (step 1.0b, before 1.1).
 Tools and MCP servers, Gateway, Memory, Policy, streaming / plan / task cards, the channel alert
 trigger, the verifier.
 
+### Verified at implementation (2026-12-14)
+
+- **Acknowledge and continue:** the entrypoint starts the work as an `asyncio` task wrapped in
+  `@app.async_task` (bedrock-agentcore 1.30.0) and returns `{"status": "accepted"}` at once. While
+  the task runs, `/ping` reports `HealthyBusy`, so the session is not reclaimed as idle. Tested
+  locally: ack in about 25 ms, `HealthyBusy` during the answer, `Healthy` after it.
+- **Direct code deploy package:** Linux arm64 wheels (`uv pip install --python-platform
+  aarch64-manylinux2014 --python-version 3.14 --only-binary=:all:`) and the `agentic_sre` package
+  at the zip root, files 644 and folders 755, no `__pycache__`. The entry point is
+  `agentic_sre/entrypoints/agentcore_app.py`. The Runtime zip is about 34 MB; the limit is 250 MB.
+- **Budget action reversal:** the IAM policy is detached at the start of the next budget period,
+  or by hand with `execute-budget-action --execution-type REVERSE_BUDGET_ACTION`. See
+  [the setup guide](../setup-walking-skeleton.md).
+
 ## Follow-up step: `ci/tf-plan-apply` (right after 1.0b)
 
 - **GitHub OIDC to AWS**, no stored keys. The OIDC provider and roles are created once from the CLI
