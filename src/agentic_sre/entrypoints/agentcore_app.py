@@ -34,7 +34,8 @@ _tasks: set[asyncio.Task] = set()  # keeps background tasks referenced until the
 def is_budget_denial(exc: BaseException | None) -> bool:
     """True when the model call was blocked by a spend limit or the AWS budget action."""
     while exc is not None:
-        if isinstance(exc, anthropic.PaymentRequiredError | anthropic.PermissionDeniedError):
+        # a 403 is not here: it also means a misconfigured federation rule
+        if isinstance(exc, anthropic.PaymentRequiredError):
             return True
         if isinstance(exc, anthropic.BadRequestError) and any(
             h in str(exc).lower() for h in BUDGET_HINTS

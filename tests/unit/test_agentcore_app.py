@@ -27,6 +27,7 @@ def test_budget_denials_are_recognized() -> None:
 
 def test_other_errors_are_not_budget_denials() -> None:
     assert not is_budget_denial(api_error(anthropic.BadRequestError, 400, "bad schema"))
+    assert not is_budget_denial(api_error(anthropic.PermissionDeniedError, 403, "forbidden"))
     assert not is_budget_denial(ValueError("boom"))
 
 

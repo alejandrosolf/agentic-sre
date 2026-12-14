@@ -93,8 +93,8 @@ Model port, so only the adapter and environment variables change:
   `credentials=WorkloadIdentityCredentials(...)`, so no custom adapter is needed. Effort goes in
   `params={"output_config": {"effort": ...}}`. A live call to `claude-opus-5-5` through
   `AnthropicModel` with an API key succeeded. Spend and credit errors are not documented as one
-  type. The Runtime treats 402, 403, a 400 that mentions credit or spend limits, and an
-  `AccessDenied` from STS as a budget denial. Confirm this when a limit is actually hit.
+  type. The Runtime treats 402, a 400 that mentions credit or spend limits, and an `AccessDenied`
+  from STS as a budget denial. A 403 is not, because a misconfigured federation rule returns it too. Confirm this when a limit is actually hit.
 - **For the thesis (build vs buy):**
   - Model access on a cloud provider depends on the account's history and spend, not only on the
     architecture. A new team or account can be locked out of frontier models for weeks.
