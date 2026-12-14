@@ -1,6 +1,6 @@
 # ADR-0005: Walking skeleton (Slack → Lambda → AgentCore Runtime → Opus 5.5)
 
-- **Status:** accepted; model provider and model cost control amended by ADR-0006
+- **Status:** accepted and implemented (2026-12-14); model provider and model cost control amended by ADR-0006
 - **Date:** 2026-12-12
 
 > **Amended 2026-12-13 (ADR-0006):** Opus 5.5 is not available on Bedrock for this account. The
@@ -50,7 +50,7 @@ before the replay data and the agent core are built (step 1.0b, before 1.1).
 | Secrets | SSM Parameter Store, SecureString, standard tier (no fixed cost). Terraform creates the parameters with a placeholder and ignores value changes; real values are set with the AWS CLI, so they are never in the repo or the Terraform state |
 | Model | Claude Opus 5.5, `effort=high` *(see ADR-0006: Claude API with workload identity federation; Bedrock is the fallback)* |
 | Runtime | Direct code deploy (zip in S3, no ECR), `PYTHON_3_14`, short idle timeout |
-| Lambda | Python 3.14, arm64, reserved concurrency 5 |
+| Lambda | Python 3.14, arm64. No reserved concurrency: the account quota is 10 and Lambda keeps 10 unreserved, so the reservation of 5 was rejected at apply (2026-12-14); the quota caps it instead |
 | Function URL | Auth type NONE (Slack cannot sign SigV4); protection is the Slack signature, verified in code with a 5-minute timestamp tolerance |
 | Slack app | Free workspace, app created from a manifest in the repo; bot scopes `app_mentions:read`, `chat:write`; event `app_mention`. Channel alerts come in phase 4 |
 | Observability | AgentCore Observability off (billed); CloudWatch log retention 3 days |
@@ -95,9 +95,46 @@ trigger, the verifier.
   aarch64-manylinux2014 --python-version 3.14 --only-binary=:all:`) and the `agentic_sre` package
   at the zip root, files 644 and folders 755, no `__pycache__`. The entry point is
   `agentic_sre/entrypoints/agentcore_app.py`. The Runtime zip is about 34 MB; the limit is 250 MB.
+- **Runtime log group:** AgentCore creates `/aws/bedrock-agentcore/runtimes/<id>-DEFAULT` while it
+  creates the Runtime (about 4 minutes), so Terraform imports it once to set the 3-day retention.
+- **Function URL permissions:** creating a URL with auth `NONE` through the API added the two
+  public statements itself (`lambda:InvokeFunctionUrl`, and `lambda:InvokeFunction` only via the
+  URL), although the Lambda docs say only the console and SAM do. Terraform declares no
+  `aws_lambda_permission`; declaring them collided with the automatic ones.
 - **Budget action reversal:** the IAM policy is detached at the start of the next budget period,
   or by hand with `execute-budget-action --execution-type REVERSE_BUDGET_ACTION`. See
   [the setup guide](../setup-walking-skeleton.md).
+
+### End-to-end results (2026-12-14)
+
+Deployed with Terraform (22 resources; AWS provider 6.75.0). A mention in a Slack channel was
+answered in the thread by Opus 5.5 (`effort=high`) through the Claude API with workload identity
+federation, with no API key in AWS. Timings come from CloudWatch logs (Lambda `REPORT` lines and
+Runtime logs). Cost is estimated at $4 / $20 per MTok.
+
+| Run | Lambda ack to Slack | Runtime ack | Mention → "Thinking…" | Model | Tokens in / out | Est. cost |
+|---|---|---|---|---|---|---|
+| 1, no "Thinking…" message | 0.41 s (warm; cold init 0.41 s) | 3.54 s | n/a | 12.8 s (whole task) | 73 / 478 | ≈ US$0.010 |
+| 2, with "Thinking…" message | 1.08 s (cold; init 0.22 s) | 0.007 s | ≈ 2–3 s | 9.7 s | 93 / 903 | ≈ US$0.019 |
+
+- **Run 1 → run 2:** the Runtime's acknowledgement took 3.5 s because the background task did
+  blocking work (SSM, building the agent) before its first `await`. Moving it to threads brought
+  it to 7 ms, and cut the async Lambda from 5.6 s to 1.8 s billed.
+- **"Thinking…" message:** the Runtime first posts "Thinking…" in the thread, then replaces it
+  with the answer (`chat.update`, covered by `chat:write`). The 2–3 s before it appears are the
+  Slack → Lambda delivery, the Lambda (SSM read, async self-invoke), the Runtime session start
+  (cold: a new session per thread after 5 idle minutes) and the Runtime's SSM read and
+  `chat.postMessage`. The Lambda could post it sooner, but only by giving it the bot token, which
+  this ADR keeps out of the Lambda. Kept as is.
+- **Formatting:** the model answers in Markdown, and Slack's `text` field shows `**bold**`
+  literally. The Slack publisher handles formatting in phase 4.
+- **Deploy findings** (fixed in Terraform):
+  - Lambda reserved concurrency is rejected on this account (quota 10).
+  - A 34 MB zip uploads as multipart, so its S3 ETag is not its MD5 and would redeploy the Runtime
+    on every apply. The object is tracked with `source_hash`.
+  - AgentCore creates the Runtime log group itself, so it is imported once.
+  - A Function URL with auth `NONE` gets its public permissions automatically.
+  - Creating or updating the Runtime takes about 4 minutes.
 
 ## Follow-up step: `ci/tf-plan-apply` (right after 1.0b)
 
@@ -113,7 +150,7 @@ trigger, the verifier.
 - From then on CI applies; the CLI is kept for the bootstrap stack and emergencies. The bootstrap
   stack (state bucket, OIDC roles) is only ever destroyed from the CLI.
 
-## Sources (consulted 2026-12-05 to 2026-12-12)
+## Sources (consulted 2026-12-05 to 2026-12-14)
 
 AWS — AgentCore and Bedrock
 - AgentCore pricing: https://aws.amazon.com/bedrock/agentcore/pricing/
@@ -127,6 +164,13 @@ AWS — AgentCore and Bedrock
 AWS — cost control
 - Budgets, configuring budget actions: https://docs.aws.amazon.com/cost-management/latest/userguide/budgets-controls.html
 - Budgets, blocking Amazon Bedrock with an AI budget: https://docs.aws.amazon.com/cost-management/latest/userguide/budgets-action-block-bedrock.html
+
+AWS — verified at implementation (2026-12-14)
+- AgentCore direct code deployment for Python: https://docs.aws.amazon.com/bedrock-agentcore/latest/devguide/runtime-get-started-code-deploy-python.html
+- AgentCore asynchronous and long-running agents: https://docs.aws.amazon.com/bedrock-agentcore/latest/devguide/runtime-long-run.html
+- IAM permissions for AgentCore Runtime: https://docs.aws.amazon.com/bedrock-agentcore/latest/devguide/runtime-permissions.html
+- Lambda function URL access control: https://docs.aws.amazon.com/lambda/latest/dg/urls-auth.html
+- Secondary: AWS Cloud Operations blog, managing cost overruns part 2 (budget IAM action detached at the next period): https://aws.amazon.com/blogs/mt/manage-cost-overruns-part-2/
 
 Terraform
 - `aws_bedrockagentcore_agent_runtime` resource (code configuration, `PYTHON_3_14`, lifecycle): https://registry.terraform.io/providers/hashicorp/aws/latest/docs/resources/bedrockagentcore_agent_runtime

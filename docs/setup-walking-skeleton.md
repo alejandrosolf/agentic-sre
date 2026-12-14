@@ -27,14 +27,56 @@ terraform output -raw state_bucket
 
 ## 2. Federation rule in the Claude Console
 
-Create a federation rule for the Runtime role. The Console accepts role ARNs only:
+The Runtime has no API key. It trades a token signed by AWS STS for a short-lived Claude API
+token. Claude accepts the trade only if a **federation rule** matches the token. Three Console
+resources are involved, and the **Connect workload** wizard creates all three in one flow:
 
-```
-arn:aws:iam::<account-id>:role/agentic-sre-runtime
-```
+| Resource | Id prefix | What it is |
+|---|---|---|
+| Federation issuer | `fdis_` | Trusts tokens from this AWS account's STS issuer URL |
+| Service account | `svac_` | The identity the Runtime acts as in Claude |
+| Federation rule | `fdrl_` | Maps "token for role X, audience Y" to that service account and a workspace |
 
-Scope it to the workspace above. Write down the organization id, the federation rule id and the
-service account id. None of them is a secret.
+The IAM role does not need to exist yet. The rule only compares the role ARN as text, and
+Terraform creates the role in step 3.
+
+**2.1 AWS side (already done on this account).** Outbound web identity federation is enabled. Its
+issuer URL is under **IAM → Account settings → Outbound web identity federation**, and looks like
+`https://<uuid>.tokens.sts.global.api.aws`. Terraform gives the Runtime role
+`sts:GetWebIdentityToken`, limited to the audience `https://api.anthropic.com`.
+
+**2.2 Wizard.** Open `https://platform.claude.com/keys/workload-identity`, choose **Connect
+workload**, then the **AWS** tile.
+
+| Field | Value |
+|---|---|
+| Issuer URL | The STS issuer URL from 2.1, exactly. If an issuer already exists from an earlier attempt, reuse it |
+| Subject (role ARN) | `arn:aws:iam::<account-id>:role/agentic-sre-runtime`, exact, with no trailing `*`. A trailing `*` turns it into a prefix match. User ARNs are rejected |
+| Audience | `https://api.anthropic.com` |
+| Workspace | The `agentic-sre` workspace (`wrkspc_019f5WhATqR9LSayGCqQjBp5`) only |
+| Scope | Keep the default `workspace:developer` |
+| Token lifetime | Keep the default (600 s) |
+
+Optionally, use **Verify issuer** to check the issuer before anything is created. At the end the
+wizard waits 15 minutes for a test exchange. It will not happen yet, because the Runtime does not
+exist. That is fine: the resources stay, and the test can be re-run later from the rule's page.
+
+**2.3 Workspace membership.** A new service account belongs only to the *default* workspace. If
+the wizard did not add it to the `agentic-sre` workspace, add it there as a member. Otherwise the
+token exchange is refused.
+
+**2.4 Write down the ids** for `terraform.tfvars`. None of them is a secret.
+
+| Variable | Prefix | Where |
+|---|---|---|
+| `anthropic_federation_rule_id` | `fdrl_` | Shown by the wizard; also on the rule's detail page |
+| `anthropic_service_account_id` | `svac_` | Shown by the wizard |
+| `anthropic_organization_id` | UUID | Console organization settings |
+| `anthropic_workspace_id` | `wrkspc_` | Already the default in `variables.tf` |
+
+If an exchange fails later, look on the **authentication history** tab
+(`https://platform.claude.com/keys/workload-identity?tab=history`). It shows why each request was
+denied.
 
 ## 3. Package and deploy the dev stack
 
@@ -46,6 +88,17 @@ terraform init -backend-config="bucket=<state_bucket from step 1>"
 terraform plan
 terraform apply
 terraform output -raw slack_events_url
+```
+
+The first apply fails on `aws_cloudwatch_log_group.runtime` with `ResourceAlreadyExistsException`:
+AgentCore creates the Runtime's log group itself while it creates the Runtime. Import it once, so
+Terraform manages its 3-day retention, then apply again:
+
+```sh
+terraform import aws_cloudwatch_log_group.runtime \
+  "/aws/bedrock-agentcore/runtimes/$(terraform state show -no-color aws_bedrockagentcore_agent_runtime.agent \
+  | awk -F'"' '/agent_runtime_id/ {print $2}')-DEFAULT"
+terraform apply
 ```
 
 Re-run `./scripts/package.sh` and `terraform apply` after a code change: a new zip creates a new
@@ -78,7 +131,8 @@ ran with the placeholder, run `terraform apply -replace=aws_lambda_function.brid
 
 ## 6. End-to-end test
 
-Mention the bot: `@agentic-sre what can you do?`. The answer arrives in the thread.
+Mention the bot: `@agentic-sre what can you do?`. A "Thinking…" message appears in the thread
+after 2–3 s and is replaced by the answer.
 
 To debug, tail the logs:
 
@@ -87,7 +141,7 @@ aws logs tail /aws/lambda/agentic-sre-slack-bridge --since 10m
 aws logs tail /aws/bedrock-agentcore/runtimes/<runtime-id>-DEFAULT --since 10m
 ```
 
-The Runtime logs `answered: input_tokens=… output_tokens=…` for every answer.
+The Runtime logs `answered: seconds=… input_tokens=… output_tokens=…` for every answer.
 
 ## Budget action
 
@@ -120,6 +174,8 @@ cd ../../bootstrap && terraform destroy
 
 ## Sources (consulted 2026-12-13 to 2026-12-14)
 
+- Claude workload identity federation (issuer, service account, rule, workspace scoping): https://platform.claude.com/docs/en/manage-claude/workload-identity-federation
+- Claude workload identity federation with AWS: https://platform.claude.com/docs/en/manage-claude/wif-providers/aws
 - AgentCore direct code deployment for Python (zip layout, arm64 wheels, permissions): https://docs.aws.amazon.com/bedrock-agentcore/latest/devguide/runtime-get-started-code-deploy-python.html
 - AgentCore asynchronous and long-running agents (`HealthyBusy`, async tasks): https://docs.aws.amazon.com/bedrock-agentcore/latest/devguide/runtime-long-run.html
 - IAM permissions for AgentCore Runtime (execution role, trust policy): https://docs.aws.amazon.com/bedrock-agentcore/latest/devguide/runtime-permissions.html
