@@ -228,8 +228,12 @@ __marimo__/
 *.tfstate
 *.tfstate.*
 *.tfplan
+tfplan
 crash.log
 .terraform.lock.hcl.bak
 # Local run artifacts (curated eval results are committed under eval/results/)
 runs/
 .DS_Store
+# Terraform variable values (may hold personal data such as the budget email)
+*.tfvars
+!*.tfvars.example

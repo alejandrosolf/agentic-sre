@@ -45,3 +45,15 @@ Smoke test on CPython 3.14.10 (macOS arm64): `strands-agents`, `bedrock-agentcor
 - If a future library release drops 3.14 or the extra conflict blocks the cloud phase, fall back to
   3.13 (supported everywhere until 2029) and record it in a new ADR.
 - `tests/unit/test_smoke.py` fails fast if any of the relied-on import paths change.
+
+## Sources (consulted 2026-12-05)
+
+- AWS Lambda adds support for Python 3.14: https://aws.amazon.com/about-aws/whats-new/2025/11/aws-lambda-python-314
+- AgentCore Runtime, supported language runtimes and deprecation policy: https://docs.aws.amazon.com/bedrock-agentcore/latest/devguide/runtime-code-deploy-supported-runtimes.html
+- `strands-agents` on PyPI: https://pypi.org/project/strands-agents/
+- `bedrock-agentcore` on PyPI: https://pypi.org/project/bedrock-agentcore/
+- `mcp` (MCP Python SDK) on PyPI: https://pypi.org/project/mcp/
+- MCP Python SDK v2 migration guide (`FastMCP` → `MCPServer`): https://py.sdk.modelcontextprotocol.io/v2/migration/#fastmcp-renamed-to-mcpserver
+- Strands, tool executors (`ConcurrentToolExecutor`): https://strandsagents.com/docs/user-guide/concepts/tools/executors/
+- Strands, AgentSkills plugin: https://strandsagents.com/docs/user-guide/concepts/plugins/skills/
+- astral-sh/setup-uv releases (full version tags only): https://github.com/astral-sh/setup-uv/releases

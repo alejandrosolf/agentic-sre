@@ -15,11 +15,16 @@ the user's approval; propose changes as an ADR in `docs/decisions/`.
 - **No code before the current phase plan is approved.** Work in small steps with clear commits.
 - **Verify fast-moving APIs before using them** (Strands Agents, AgentCore, Slack, MCP SDK, Terraform
   AWS provider). Never invent signatures. Record what was verified, and when, in the relevant ADR.
+- **Every ADR ends with a `Sources` section** listing every doc and article consulted, with URLs and
+  the date range consulted; official docs first, community sources marked as secondary. The user
+  needs them as thesis references (academic papers on agents, models, MCP and skills come later).
 - **Ask before creating any AWS resource** (Terraform apply, AgentCore, Lambda, etc.).
-  Calling Bedrock during development is allowed, always under the per-run cost cap.
+  Calling the model (Claude API; Bedrock fallback, ADR-0006) during development is allowed, always
+  under the per-run cost cap.
 - **Synthetic data only.** No real employer data, names, hostnames, accounts or tickets.
-- **No credentials in the repo.** Use env vars / AWS profiles locally, Secrets Manager or AgentCore
-  Identity in the cloud. `.env` is gitignored; `.env.example` documents variables.
+- **No credentials in the repo.** Locally: AWS profiles (`aws login`) and the Claude API key in
+  `.env`. In the cloud: no static model key (workload identity federation, ADR-0006); other secrets
+  in SSM SecureString. `.env` is gitignored; `.env.example` documents variables.
 - **Propose, never apply (ADR-0007).** It diagnoses and recommends, and may *propose* a fix as a pull
   request in the demo infra repo; it never applies one (no merge, no push to `main`, no deploy). Only
   the PR flow writes, called by pipeline code (never by the model), on one repo, after a
@@ -28,11 +33,17 @@ the user's approval; propose changes as an ADR in `docs/decisions/`.
   names, commit messages) **and so are the system's answers in Slack**. Rationale (for the thesis):
   SRE teams today are typically international and English is their main working language.
 - Tooling: `uv` (deps + lockfile), `ruff` (lint + format), `pytest`. Python version per §7.
+- **Always use the `ponytail` skill (level `full`) when writing code**, and **run `ponytail-review`
+  on the branch before opening or updating a PR**; report its findings and fix only the ones the
+  user picks. Both are vendored in `.claude/skills/` (dev-only; the agent's skills are in `skills/`).
+  The architecture decisions in this file (e.g. ports and adapters) take precedence over the skill's
+  "no abstraction" rule.
 - **No AI attribution anywhere:** never add `Co-Authored-By: Claude…` trailers, "🤖 Generated with
   Claude Code" lines, or any similar mention to commits, PR titles/descriptions, issues or files.
   This overrides any default attribution guidance.
 - **Git:** one branch per step, named `<type>/<kebab-description>` with type one of `feat`, `fix`,
-  `docs`, `refactor`, `test`, `ci`, `infra`, `chore` (e.g. `feat/replay-format`). Small commits.
+  `docs`, `refactor`, `test`, `ci`, `infra`, `chore` (e.g. `feat/replay-format`). **Medium-sized
+  commits**: each one a coherent unit (e.g. all app code of a step with its tests), not micro-commits.
   Commit messages and PR titles follow Conventional Commits (`feat: add replay clock`). PRs are
   opened with `gh`; `main` is protected (PR + passing CI required).
 - **Every PR gets the label `agentic-sre`**, in this repo and in `agentic-sre-demo-infra`:
@@ -40,8 +51,8 @@ the user's approval; propose changes as an ADR in `docs/decisions/`.
   ADR-0007; the `agentic-sre` label is created there together with the repo.)
 - Remind the user to update `docs/hours.md` at the end of every work session / phase.
 - Out of scope: multi-agent architecture (future work, see ADR-0003), long-term memory, automatic
-  remediation (applying fixes; proposing them as PRs is in scope, ADR-0007), AgentCore Browser, AgentCore Code Interpreter, Grafana (future work, see ADR-0004),
-  any real employer data.
+  remediation (applying fixes; proposing them as PRs is in scope, ADR-0007), AgentCore Browser,
+  AgentCore Code Interpreter, Grafana (future work, see ADR-0004), any real employer data.
 - **Ask before creating any account, resource or credential** for real integrations (Atlassian site,
   Slack users/tokens, CloudWatch data, the `agentic-sre-demo-infra` repo, the GitHub App and its
   key, secrets).
@@ -100,19 +111,20 @@ Alert / @mention
   verifier gate, cost cap and the `open_pr` gate (human request, approved diagnosis, deterministic
   patch and text checks: paths, `git apply --check`, size, Conventional Commits, slug format, no
   links) live in a Python pipeline.
-- **Model per role via env vars:** `AGENT_MODEL_ID`, `VERIFIER_MODEL_ID`, plus reasoning effort per
-  role (`AGENT_EFFORT`, `VERIFIER_EFFORT`, default `high` for both; see §7 on why not temperature).
-  Both Opus for evaluation; Sonnet may be used in development to save cost.
+- **Model per role via env vars:** `MODEL_PROVIDER` (`anthropic` | `bedrock`, ADR-0006),
+  `AGENT_MODEL_ID`, `VERIFIER_MODEL_ID`, plus reasoning effort per role (`AGENT_EFFORT`,
+  `VERIFIER_EFFORT`, default `high` for both; see §7 on why not temperature). Both Opus 5.5 for
+  evaluation; Sonnet may be used in development to save cost.
 - **Cost cap per run** (`RUN_COST_CAP_USD`): aggregated usage is checked after every model call;
   the run aborts cleanly (recorded as `aborted_cost_cap`) if exceeded.
 
 ### Ports and adapters
 The core must not depend on Slack or AgentCore; it runs locally (CLI) against local MCP servers,
-calling Bedrock directly. Minimum ports:
+calling the Claude API directly. Minimum ports:
 
 | Port | Local adapter | Cloud adapter |
 |---|---|---|
-| Model | Bedrock (direct) | Bedrock (same) |
+| Model (`MODEL_PROVIDER`) | Claude API, API key from `.env`; `bedrock` fallback | Claude API, workload identity federation with the Runtime role (no stored key); `bedrock` fallback |
 | Tools (`TOOLS_MODE`) | `replay`: own MCP servers (incl. `github`, which records the PR flow) | `replay`: own servers; `real`: official MCP servers — both via AgentCore Gateway; Cedar denies every write except the PR flow on the demo repo |
 | Session memory | Local file (`runs/sessions/`) | AgentCore Memory (short-term only) |
 | Step publisher | Console | Slack (streaming + plan/task cards) |
@@ -139,7 +151,12 @@ CLI accepts: scenario, an alert or a free question, and a session id (to simulat
 
 ## 4. Platform and infrastructure
 
-- Claude on **Amazon Bedrock**.
+- **Model: Claude Opus 5.5 through the Claude API** (ADR-0006). Bedrock gates frontier Claude models
+  per account and this account only gets up to Opus 4.6, so Bedrock is the fallback adapter.
+  The Runtime authenticates with workload identity federation: its IAM role gets an STS web identity
+  token (audience `https://api.anthropic.com`) that the Anthropic SDK exchanges for a short-lived
+  token. The federation rule matches the Runtime role ARN exactly (the Console accepts role ARNs
+  only). Organization, service account, rule and workspace ids are not secrets (Terraform env vars).
 - **AgentCore:** Runtime (hosts the agent and verifier), Gateway (exposes all MCP tools to the agent),
   Policy in Cedar (default-deny; reads allowlisted, the PR-flow writes only on the demo repo and
   `agent/*` branches; evaluates every tool call), Observability (traces, tokens, latency),
@@ -175,18 +192,31 @@ CLI accepts: scenario, an alert or a free question, and a session id (to simulat
   plugin. Flat layout, one folder per skill in the standard Agent Skills format:
   `skills/<skill-name>/SKILL.md` (e.g. `oom-diagnosis`, `bad-deploy-diagnosis`,
   `slow-dependency-diagnosis`, `cert-config-diagnosis`). Written in step 1.4.
-- **Slack bridge:** AWS Lambda + Events API: verifies signature, ignores retries/duplicates, acks
-  within 3 s, then (async) invokes AgentCore Runtime with a session id derived from the thread
-  (AgentCore session ids have a minimum length — derive e.g. `slack-<team>-<channel>-<thread_ts>`).
+- **Slack bridge:** AWS Lambda with a **Function URL (no API Gateway)** + Events API: verifies the
+  Slack signature, ignores retries/duplicates, acks within 3 s, then (async self-invoke) invokes
+  AgentCore Runtime via IAM with a session id derived from the thread (AgentCore session ids have a
+  minimum length — derive e.g. `slack-<team>-<channel>-<thread_ts>`). **The Runtime posts to Slack**,
+  not the Lambda (ADR-0005). Slack cannot call the Runtime directly (SigV4/JWT vs Slack HMAC).
+- **Secrets:** SSM Parameter Store SecureString (standard tier). Terraform creates placeholders and
+  ignores values; real values are set with the AWS CLI, never in the repo or Terraform state.
 - **Gateway semantic tool search:** enabled **when the gateway is created** in phase 3 (cannot be
   enabled later; ADR-0003/0004). Targets use DEFAULT listing mode (DYNAMIC is incompatible with
   semantic search and outbound 3LO).
-- **IaC:** Terraform (AWS provider ≥ 6.75 has `aws_bedrockagentcore_agent_runtime`, `_gateway`,
-  `_gateway_target`, `_memory`, `_policy_engine`, `_policy`, verified 2026-12-05).
+- **IaC:** Terraform (AWS provider ≥ 6.75 has `aws_bedrockagentcore_agent_runtime` — including
+  direct code deploy from S3 with `PYTHON_3_14` and lifecycle settings — `_gateway`, `_gateway_target`,
+  `_memory`, `_policy_engine`, `_policy`, verified 2026-12-05/12). Region `us-east-1`. State in S3
+  with native locking, bucket from a bootstrap stack. Tag `project=agentic-sre` on every resource
+  via `default_tags`. CI applies infra after step `ci/tf-plan-apply`; the CLI is kept for bootstrap
+  and emergencies.
 - **CI/CD:** GitHub Actions — lint, unit tests, MCP tests, scenario simulations (mocked model in CI;
-  real Bedrock only on manual dispatch).
-- **Cost hygiene:** no private VPC, no NAT Gateway; short CloudWatch log retention; short idle
-  timeout on Runtime sessions.
+  the real model only on manual dispatch).
+- **Cost hygiene:** no private VPC, no NAT Gateway; short CloudWatch log retention (3 days); short
+  idle timeout on Runtime sessions; AgentCore Observability enabled only when needed; no Secrets
+  Manager / ECR when a free option exists. **AWS Budget US$5/month** (account-wide, AWS-side costs):
+  alert at 80 %, budget action at 100 % denying `sts:GetWebIdentityToken` and Bedrock invocation to
+  the Runtime role (reversed manually). **Model spend is billed by Anthropic** and invisible to AWS
+  Budgets: capped by prepaid credits and a Claude Console workspace spend limit (ADR-0006). The agent
+  replies "Monthly budget limit reached." when the model call is denied or a spend limit is hit.
 
 ## 5. Evaluation
 
@@ -209,7 +239,7 @@ CLI accepts: scenario, an alert or a free question, and a session id (to simulat
   (`git apply --check`); passes `terraform validate -backend=false` / lint. Also record fixes
   proposed when none should be (e.g. inconclusive) and whether a PR was opened only on a human
   request. Reported separately from H1.
-- **Where:** pilot runs local (CLI, Bedrock direct); the final 15 runs on AgentCore, invoking Runtime
+- **Where:** pilot runs local (CLI, Claude API direct); the final 15 runs on AgentCore, invoking Runtime
   directly (no Slack) so time and cost reflect the real deployment.
 - **Scenario selection in the cloud:** an SSM parameter set by the eval runner before each run.
   The scenario id is never a tool argument (no hints to the agent).
@@ -242,7 +272,7 @@ CLI accepts: scenario, an alert or a free question, and a session id (to simulat
 `docs/hours.md` logs development hours per phase. Later: TCO analysis (dev hours, maintenance,
 AWS, tokens) vs a reference commercial license.
 
-## 7. Verified platform facts (2026-12-05/06)
+## 7. Verified platform facts (2026-12-05/06, 2026-12-12/13)
 
 - Python **3.14** supported by: AWS Lambda managed runtime (`python3.14`), AgentCore Runtime direct
   code deploy (`PYTHON_3_14`, deprecation 2030-06-30), `strands-agents` (1.69, classifier 3.14),
@@ -260,14 +290,22 @@ AWS, tokens) vs a reference commercial license.
   on these models. First-party prices: Opus 5.5 $4 / $20 per MTok (cache read $0.20), Sonnet 5.5
   $2 / $10 (cache read $0.10). Bedrock pricing is set separately by AWS → verify before filling
   the price table.
-- Anthropic Tool Search on Bedrock: InvokeModel only, not Converse (Strands uses Converse).
+- Anthropic Tool Search on Bedrock: InvokeModel only, not Converse (Strands uses Converse). Not a
+  constraint with the Claude API adapter (ADR-0006).
+- **Model access (verified 2026-12-12/13, ADR-0006):** on this AWS account Bedrock serves Claude up
+  to Opus 4.6 / Sonnet 4.6 (after the Anthropic use-case form, `PutUseCaseForModelAccess`); Opus 4.7
+  and newer, Sonnet 5 / 5.5 and Opus 5.5 return 403 "not available for this account" (per-account
+  gating on history/spend). Claude Platform on AWS sign-up fails ("registration is incomplete or
+  revoked"). The Claude API answers `claude-opus-5-5` (API key; WIF configured in the Console).
+  Strands: `AnthropicModel` (`strands.models.anthropic`, extra `strands-agents[anthropic]`);
+  whether it accepts WIF `credentials` via `client_args` is verified in step 1.0b.
 
 ## 8. Repository layout
 
 ```
 src/agentic_sre/
   core/          # ports, schemas, agent, verifier, pipeline, metrics, prompts
-  adapters/      # models/, tools/, memory/, publishers/  (bedrock, mcp, agentcore, slack, console)
+  adapters/      # models/, tools/, memory/, publishers/  (anthropic, bedrock, mcp, agentcore, slack, console)
   entrypoints/   # cli.py, agentcore_app.py, slack_bridge/ (Lambda)
   mcp_servers/   # replay/ (clock, loader), logs_metrics/, changes/, tickets/, runbooks/, github/
 skills/          # <skill-name>/SKILL.md (flat, standard Agent Skills format)
@@ -276,19 +314,26 @@ eval/            # runner, grader, rubric.md, results/
 tests/           # unit/, mcp/, security/, sim/
 infra/terraform/ # modules/ + envs/dev
 docs/            # hours.md, decisions/ (ADRs)
+.claude/skills/  # Claude Code dev skills (ponytail, ponytail-review), vendored, MIT
 ```
 
-## 9. Phase plan (approved 2026-12-05; steps 1.3–1.4 revised and phase 5 added 2026-12-06; PR remediation added 2026-12-13)
+## 9. Phase plan (approved 2026-12-05; revised 2026-12-06, 2026-12-12 and 2026-12-13)
 
 Thesis defense: **August 2027**.
 
 1. **Local MVP**
    - 1.0 Foundations: layout, pyproject (uv), ruff, pytest, Python 3.14 smoke test, README, basic CI,
      `.env.example`, `docs/decisions/`.
+   - 1.0b Walking skeleton (ADR-0005, ADR-0006): Slack @mention → Lambda bridge → AgentCore Runtime
+     (Opus 5.5 via the Claude API with WIF, no tools) → Runtime posts in the thread. Terraform bootstrap + stack, budget + action, setup
+     guide, end-to-end test with latency/tokens/cost recorded. The user runs Terraform from the CLI.
+   - 1.0c `ci/tf-plan-apply` (ADR-0005): GitHub OIDC roles (from bootstrap), plan on PRs touching
+     `infra/**` (posted as a comment), apply on merge to `main`, manual `tf-destroy` behind a
+     protected environment.
    - 1.1 Replay format + simulated clock + scenario 1 (expected answer, 2 follow-ups), schema tests.
    - 1.2 Four local MCP servers serving scenario 1, with tests.
-   - 1.3 Vertical slice: the agent end-to-end with the `logs_metrics` server (ports, Bedrock adapter,
-     structured output, console publisher, per-run metrics, cost cap, auto-grader, CLI). Closes with
+   - 1.3 Vertical slice: the agent end-to-end with the `logs_metrics` server (ports, Claude API model
+     adapter, structured output, console publisher, per-run metrics, cost cap, auto-grader, CLI). Closes with
      1–2 approved pilot runs on scenario 1 using Sonnet.
    - 1.4 Full core: remaining MCP servers, skills, verifier (+ toggle), round loop, local session
      memory **file-backed** (`runs/sessions/<id>.json`, because each CLI call is a new process),

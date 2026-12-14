@@ -1,0 +1,22 @@
+# Slack app manifest for the walking skeleton (ADR-0005). Replace request_url with the
+# `slack_events_url` output of infra/terraform/envs/dev.
+display_information:
+  name: agentic-sre
+  description: AI incident response for AWS (thesis prototype, synthetic data only).
+features:
+  bot_user:
+    display_name: agentic-sre
+    always_online: false
+oauth_config:
+  scopes:
+    bot:
+      - app_mentions:read
+      - chat:write
+settings:
+  event_subscriptions:
+    request_url: https://REPLACE_ME.lambda-url.us-east-1.on.aws/
+    bot_events:
+      - app_mention
+  org_deploy_enabled: false
+  socket_mode_enabled: false
+  token_rotation_enabled: false
