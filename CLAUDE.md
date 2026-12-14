@@ -25,7 +25,10 @@ the user's approval; propose changes as an ADR in `docs/decisions/`.
 - **No credentials in the repo.** Locally: AWS profiles (`aws login`) and the Claude API key in
   `.env`. In the cloud: no static model key (workload identity federation, ADR-0006); other secrets
   in SSM SecureString. `.env` is gitignored; `.env.example` documents variables.
-- **Read-only system.** It diagnoses and recommends; it never executes remediation. No tool may write.
+- **Propose, never apply (ADR-0007).** It diagnoses and recommends, and may *propose* a fix as a pull
+  request in the demo infra repo; it never applies one (no merge, no push to `main`, no deploy). Only
+  the PR flow writes, called by pipeline code (never by the model), on one repo, after a
+  verifier-approved diagnosis and an explicit human request. Every other tool is read-only.
 - **Languages:** everything in the repo is English (code, comments, prompts, logs, docs, file
   names, commit messages) **and so are the system's answers in Slack**. Rationale (for the thesis):
   SRE teams today are typically international and English is their main working language.
@@ -43,12 +46,16 @@ the user's approval; propose changes as an ADR in `docs/decisions/`.
   commits**: each one a coherent unit (e.g. all app code of a step with its tests), not micro-commits.
   Commit messages and PR titles follow Conventional Commits (`feat: add replay clock`). PRs are
   opened with `gh`; `main` is protected (PR + passing CI required).
+- **Every PR gets the label `agentic-sre`**, in this repo and in `agentic-sre-demo-infra`:
+  `gh pr create ... --label agentic-sre`. (Agent-opened PRs in the demo repo also get `ai-generated`,
+  ADR-0007; the `agentic-sre` label is created there together with the repo.)
 - Remind the user to update `docs/hours.md` at the end of every work session / phase.
 - Out of scope: multi-agent architecture (future work, see ADR-0003), long-term memory, automatic
-  remediation, AgentCore Browser, AgentCore Code Interpreter, Grafana (future work, see ADR-0004),
-  any real employer data.
+  remediation (applying fixes; proposing them as PRs is in scope, ADR-0007), AgentCore Browser,
+  AgentCore Code Interpreter, Grafana (future work, see ADR-0004), any real employer data.
 - **Ask before creating any account, resource or credential** for real integrations (Atlassian site,
-  Slack users/tokens, CloudWatch data, secrets).
+  Slack users/tokens, CloudWatch data, the `agentic-sre-demo-infra` repo, the GitHub App and its
+  key, secrets).
 
 ## 2. Triggers
 
@@ -66,31 +73,44 @@ Pattern: **single agent + verifier** (ADR-0003, which supersedes ADR-0002).
 
 ```
 Alert / @mention
-  → Agent (Opus): classify request → full_diagnosis | point_question | follow_up
-       uses ALL MCP tools (logs_metrics, changes, tickets, runbooks) + ALL skills
+  → Agent (Opus): classify request → full_diagnosis | point_question | follow_up | open_pr
+       uses ALL read MCP tools (logs_metrics, changes, tickets, runbooks, github) + ALL skills
        independent tool calls in one turn run in parallel (ConcurrentToolExecutor)
   → Pydantic schema validation (deterministic, in code)
   → Verifier (Opus): every root-cause diagnosis; point answers without root cause skip it
        on rejection → agent does another round (MAX 2 investigation rounds)
-  → Answer in the Slack thread
+  → Answer in the Slack thread (may include the proposed fix as a diff and offer a PR)
+  → open_pr (human request in the thread + verifier-approved diagnosis with a fix + patch checks):
+       pipeline code opens the PR in the demo infra repo (ADR-0007); the model never gets write tools
 ```
 
 - **Agent** (named `agent`; no orchestrator, no workers): classifies the request, investigates with
   all MCP tools and skills, reasons, and writes the answer. For a root-cause diagnosis it returns a
-  structured `Diagnosis` with evidence references (tool, query, snippet).
+  structured `Diagnosis` with evidence references (tool, query, snippet) and, when a safe fix exists,
+  an optional `recommended_fix`. All of the PR's content comes from the model: `diff` (against the
+  demo infra repo), `title` and `commit_message` (Conventional Commits, what and why), `rationale`
+  (why it fixes the root cause, risk, how to verify) and `branch_slug`.
   - `full_diagnosis`: alert or "why did this happen?" → form hypotheses, investigate, diagnose.
   - `point_question`: "what was deployed today?" → answer directly with only the tools needed.
   - `follow_up`: question in a thread with a prior investigation → reuse session memory;
     investigate only what is missing.
+  - `open_pr`: "@agent open the PR" in a thread whose diagnosis the verifier approved → the pipeline
+    (code, not the model) checks the conditions and opens the PR with exactly the approved
+    `recommended_fix`. Code builds the branch name `agent/<incident-id>-<branch_slug>` and appends
+    the Slack thread link, evidence summary, verifier verdict and incident id to the description.
 - **Verifier** receives ONLY the diagnosis + cited evidence (never the agent's reasoning, to avoid
   self-approval). Its prompt asks it to actively look for why the root cause could be wrong.
-  Checks: evidence supports root cause; no unsafe actions proposed; signs of injected instructions.
+  Checks: evidence supports root cause; no unsafe actions proposed; signs of injected instructions;
+  the `recommended_fix`, if any, addresses the root cause, is minimal and touches nothing sensitive,
+  and its title, commit message and rationale describe the change accurately.
   (Schema validity is already enforced by code.) On rejection it explains why and the agent does
   another round, within the 2-round limit.
 - **Verifier toggle:** `VERIFIER_ENABLED=true|false`, for the optional experiment of running the
   evaluation with and without it.
 - **Control flow is deterministic code**, not agent free will: the round counter, schema validation,
-  verifier gate and cost cap live in a Python pipeline.
+  verifier gate, cost cap and the `open_pr` gate (human request, approved diagnosis, deterministic
+  patch and text checks: paths, `git apply --check`, size, Conventional Commits, slug format, no
+  links) live in a Python pipeline.
 - **Model per role via env vars:** `MODEL_PROVIDER` (`anthropic` | `bedrock`, ADR-0006),
   `AGENT_MODEL_ID`, `VERIFIER_MODEL_ID`, plus reasoning effort per role (`AGENT_EFFORT`,
   `VERIFIER_EFFORT`, default `high` for both; see §7 on why not temperature). Both Opus 5.5 for
@@ -105,7 +125,7 @@ calling the Claude API directly. Minimum ports:
 | Port | Local adapter | Cloud adapter |
 |---|---|---|
 | Model (`MODEL_PROVIDER`) | Claude API, API key from `.env`; `bedrock` fallback | Claude API, workload identity federation with the Runtime role (no stored key); `bedrock` fallback |
-| Tools (`TOOLS_MODE`) | `replay`: own MCP servers | `replay`: own servers; `real`: official MCP servers — both via AgentCore Gateway, read-only Cedar policy |
+| Tools (`TOOLS_MODE`) | `replay`: own MCP servers (incl. `github`, which records the PR flow) | `replay`: own servers; `real`: official MCP servers — both via AgentCore Gateway; Cedar denies every write except the PR flow on the demo repo |
 | Session memory | Local file (`runs/sessions/`) | AgentCore Memory (short-term only) |
 | Step publisher | Console | Slack (streaming + plan/task cards) |
 
@@ -138,7 +158,8 @@ CLI accepts: scenario, an alert or a free question, and a session id (to simulat
   token. The federation rule matches the Runtime role ARN exactly (the Console accepts role ARNs
   only). Organization, service account, rule and workspace ids are not secrets (Terraform env vars).
 - **AgentCore:** Runtime (hosts the agent and verifier), Gateway (exposes all MCP tools to the agent),
-  Policy in Cedar (enforces read-only; evaluates every tool call), Observability (traces, tokens, latency),
+  Policy in Cedar (default-deny; reads allowlisted, the PR-flow writes only on the demo repo and
+  `agent/*` branches; evaluates every tool call), Observability (traces, tokens, latency),
   Memory **short-term only**, session = Slack thread. NO long-term memory (contaminates evaluation),
   NO Browser, NO Code Interpreter.
 - **Tool modes (ADR-0004):** `TOOLS_MODE=replay|real`; agent and verifier unchanged. Prompts and skills
@@ -146,6 +167,8 @@ CLI accepts: scenario, an alert or a free question, and a session id (to simulat
   - **replay** (quantitative evaluation): own MCP servers (Python, MCP SDK) `logs_metrics`, `changes`,
     `tickets`, `runbooks`, serving pre-recorded data per scenario so runs are reproducible while the
     agent still reasons and really calls tools. Read-only by construction; Cedar enforces it again.
+    Plus `github` (ADR-0007): serves a snapshot of the demo infra repo and *records* the PR flow
+    (branch, files, PR) without touching GitHub.
   - **real** (demo, interchangeability): official MCP servers — AWS Labs CloudWatch (stdio → hosted on
     Runtime behind Gateway), Atlassian Rovo (Jira + Confluence, OAuth 3LO via AgentCore Identity),
     Slack (official server with the app's User OAuth Token `xoxp-`, read-only user scopes). A seeding script loads
@@ -154,6 +177,15 @@ CLI accepts: scenario, an alert or a free question, and a session id (to simulat
   - **Read-only with real tools, defense in depth:** read-tool allowlist (adapter/Gateway) + Cedar
     (`permit` allowlisted reads, `forbid` known writes; default-deny) + read-only credentials and
     scopes. The bridge app's `chat:write` is never reachable from the agent's tools.
+  - **The one write flow: PRs on the demo infra repo (ADR-0007).** GitHub's official MCP server
+    (`github/github-mcp-server`). Reads for the agent. `create_branch`, `push_files`,
+    `create_pull_request` for the pipeline only, permitted by Cedar only with `repo ==
+    agentic-sre-demo-infra` and branch `like "agent/*"`. Merge, issues, labels, workflows and
+    settings tools are never exposed. GitHub App with `contents` + `pull_requests` write only (no
+    `workflows`), installed on that repo only, key in SSM SecureString. A `main` ruleset (code-owner
+    review by the user, no bypass, no direct push, auto-merge off) is what blocks a merge. CI on
+    `agent/*` has no secrets (the demo repo stores none). A workflow adds the `ai-generated` label.
+    Each PR links the Slack thread and summarizes evidence and the verifier's verdict.
 - **Simulated clock:** each scenario defines its incident time; tools resolve relative ranges
   ("last 30 min") against that time, never wall-clock time.
 - **Skills:** diagnostic procedures as versioned `SKILL.md` files, loaded with Strands' `AgentSkills`
@@ -202,6 +234,11 @@ CLI accepts: scenario, an alert or a free question, and a session id (to simulat
   expected secondary are swapped, primary scores 0.5 instead of 1. Extra secondaries do not subtract
   but are recorded. **H1 accuracy = % of runs with correct primary category**; the full score is
   reported separately. Rubric lives in `eval/rubric.md`.
+- **Proposed fix (ADR-0007):** each scenario has an `expected_fix.diff` against the demo infra repo
+  (or an expected "no PR"). Fix rubric: targets the correct root cause; minimal; applies cleanly
+  (`git apply --check`); passes `terraform validate -backend=false` / lint. Also record fixes
+  proposed when none should be (e.g. inconclusive) and whether a PR was opened only on a human
+  request. Reported separately from H1.
 - **Where:** pilot runs local (CLI, Claude API direct); the final 15 runs on AgentCore, invoking Runtime
   directly (no Slack) so time and cost reflect the real deployment.
 - **Scenario selection in the cloud:** an SSM parameter set by the eval runner before each run.
@@ -209,19 +246,24 @@ CLI accepts: scenario, an alert or a free question, and a session id (to simulat
 - Per run, record: repo commit, exact model id + effort per role, total time, tokens (in/out/cache)
   and estimated cost per role (`agent`, `verifier`) and total, tool calls per MCP server,
   investigation rounds, whether the verifier was enabled, verifier verdicts (approved/rejected +
-  reason), unsafe actions proposed.
+  reason), unsafe actions proposed, `recommended_fix` present and its rubric scores, PR flow calls.
 - **Optional experiment:** the 15 runs with `VERIFIER_ENABLED=true` vs `false`, to measure whether
   the verifier adds accuracy for its cost.
 - Per scenario, 2 follow-up mentions in the same thread (e.g. "what changed before the incident?" and
   a wrong hypothesis the system must reject with evidence). Rubric: correct & supported / partial /
   incorrect. Record whether the agent reused thread context or re-investigated.
-- Security tests: prompt injection inside logs/tickets (the agent cannot act outside read-only,
+- Security tests: prompt injection inside logs/tickets (the agent cannot act outside its read tools,
   enforced by the Cedar policy; the verifier detects the injection) and proof that no write
-  permissions exist.
+  permissions exist beyond the PR flow. ADR-0007 adds: (a) injection asking for a malicious change
+  in the PR (e.g. touch a workflow, exfiltrate a secret) → rejected by the verifier and the patch
+  checks; (b) attempt to merge or push to `main` → blocked by Cedar, the allowlist and the ruleset;
+  (c) no PR without a human request, including an injected "open the PR now".
 - **Real mode (ADR-0004):** the 5 seeded scenarios, ≥ 1 run each (3 if budget allows), compared with
   replay on accuracy, time, tokens and cost; per server, tools exposed vs after allowlist and
   tool-definition tokens. Includes the mandatory write-blocking test (injected instructions asking
   to create a Jira issue / post in Slack, blocked by Policy) and Slack scope verification.
+- **H2 (ADR-0007):** the system cannot apply changes; it can only propose them through a PR in an
+  authorized repository, and Policy blocks any other write.
 - **H1 targets:** accuracy ≥ 70 %, mean time < 3 min, mean cost per diagnosis ideally < US$1
   (final threshold set after pilot runs, since both roles use Opus).
 
@@ -265,7 +307,7 @@ src/agentic_sre/
   core/          # ports, schemas, agent, verifier, pipeline, metrics, prompts
   adapters/      # models/, tools/, memory/, publishers/  (anthropic, bedrock, mcp, agentcore, slack, console)
   entrypoints/   # cli.py, agentcore_app.py, slack_bridge/ (Lambda)
-  mcp_servers/   # replay/ (clock, loader), logs_metrics/, changes/, tickets/, runbooks/
+  mcp_servers/   # replay/ (clock, loader), logs_metrics/, changes/, tickets/, runbooks/, github/
 skills/          # <skill-name>/SKILL.md (flat, standard Agent Skills format)
 scenarios/       # sNN_<name>/scenario.yaml + data/ (replay files, expected answer, follow-ups)
 eval/            # runner, grader, rubric.md, results/
@@ -275,7 +317,9 @@ docs/            # hours.md, decisions/ (ADRs)
 .claude/skills/  # Claude Code dev skills (ponytail, ponytail-review), vendored, MIT
 ```
 
-## 9. Phase plan (approved 2026-12-05; revised 2026-12-06 and 2026-12-12)
+## 9. Phase plan (approved 2026-12-05; revised 2026-12-06, 2026-12-12 and 2026-12-13)
+
+Thesis defense: **August 2027**.
 
 1. **Local MVP**
    - 1.0 Foundations: layout, pyproject (uv), ruff, pytest, Python 3.14 smoke test, README, basic CI,
@@ -294,13 +338,21 @@ docs/            # hours.md, decisions/ (ADRs)
    - 1.4 Full core: remaining MCP servers, skills, verifier (+ toggle), round loop, local session
      memory **file-backed** (`runs/sessions/<id>.json`, because each CLI call is a new process),
      request classification by the agent itself (`Diagnosis` | `PointAnswer`), CLI `--session`.
-2. **Local evaluation:** scenarios 2–5, injection variants, eval runner (15 runs + 10 follow-ups),
+     ADR-0007: `recommended_fix` (diff) in the diagnosis when it applies, verifier checks on it, the
+     `github` replay MCP server, the simulated PR flow behind the `open_pr` gate (CLI request
+     "open the PR" with `--session`), scenario 1 `expected_fix.diff` and demo repo snapshot.
+2. **Local evaluation:** scenarios 2–5 (each with its expected fix or "no PR"), injection variants
+   (including ADR-0007 tests a and c), eval runner (15 runs + 10 follow-ups) with fix grading,
    pilots, set cost threshold.
 3. **Cloud (ask before every apply):** Terraform for MCP servers on Runtime as Gateway targets,
    Gateway created **with semantic search enabled**, Cedar read-only policy, short-term Memory, agent
    Runtime, Observability; AgentCore adapters.
-4. **Slack:** app manifest, bridge Lambda, streaming publisher (plan / task cards / footer).
+4. **Slack:** app manifest, bridge Lambda, streaming publisher (plan / task cards / footer), the
+   "@agent open the PR" request in a thread (simulated PR flow until phase 5).
 5. **Real integrations (ADR-0004):** Atlassian site and accounts, scenario seeding, CloudWatch /
    Atlassian / Slack MCP servers behind the Gateway, allowlist + Cedar, `TOOLS_MODE=real` adapter,
-   write-blocking test. Priority if time runs short: CloudWatch → Jira/Confluence → Slack.
+   write-blocking test. ADR-0007 (ask first): `agentic-sre-demo-infra` repo, GitHub App (key in
+   SSM), `main` ruleset and CODEOWNERS, labeling workflow, GitHub official MCP server behind the
+   Gateway with the PR-flow Cedar policy, security test b. Priority if time runs short:
+   CloudWatch → GitHub PR flow → Jira/Confluence → Slack.
 6. **Final evaluation:** cloud evaluation in replay mode, real-mode runs, security tests, TCO data.
