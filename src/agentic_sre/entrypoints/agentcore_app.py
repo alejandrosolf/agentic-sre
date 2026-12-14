@@ -7,6 +7,7 @@ answers in the Slack thread from a background task, so the bridge never waits fo
 import asyncio
 import logging
 import os
+import time
 
 import anthropic
 import boto3
@@ -15,7 +16,7 @@ from botocore.exceptions import ClientError
 from strands import Agent
 
 from agentic_sre.adapters.models.anthropic import build_model
-from agentic_sre.adapters.publishers.slack import post_message
+from agentic_sre.adapters.publishers import slack
 
 log = logging.getLogger(__name__)
 
@@ -23,6 +24,7 @@ SYSTEM_PROMPT = (
     "You are agentic-sre, an AI assistant for AWS incident response, answering in a Slack thread. "
     "You have no tools yet: answer briefly in English and say so if a question needs live data."
 )
+THINKING_MESSAGE = ":hourglass_flowing_sand: Thinking…"
 BUDGET_MESSAGE = "Monthly budget limit reached."
 ERROR_MESSAGE = "Sorry, something went wrong while answering. The error was logged."
 BUDGET_HINTS = ("credit balance", "spend limit", "usage limit")
@@ -54,26 +56,44 @@ def slack_token() -> str:
     return param["Parameter"]["Value"]
 
 
+def make_agent() -> Agent:
+    return Agent(
+        model=build_model(os.environ["AGENT_MODEL_ID"], os.environ.get("AGENT_EFFORT", "high")),
+        system_prompt=SYSTEM_PROMPT,
+        callback_handler=None,
+    )
+
+
 @app.async_task
 async def answer(prompt: str, channel: str, thread_ts: str) -> None:
+    # Blocking work goes to threads: the first await must come at once so the invocation is acked.
+    token = await asyncio.to_thread(slack_token)
+    thinking = await asyncio.to_thread(
+        slack.call,
+        token,
+        "chat.postMessage",
+        channel=channel,
+        thread_ts=thread_ts,
+        text=THINKING_MESSAGE,
+    )
+    start = time.monotonic()
     try:
-        agent = Agent(
-            model=build_model(os.environ["AGENT_MODEL_ID"], os.environ.get("AGENT_EFFORT", "high")),
-            system_prompt=SYSTEM_PROMPT,
-            callback_handler=None,
-        )
+        agent = await asyncio.to_thread(make_agent)
         result = await agent.invoke_async(prompt)
-        text = str(result).strip()
+        text = str(result).strip() or ERROR_MESSAGE  # Slack rejects an empty update
         usage = result.metrics.accumulated_usage
         log.info(
-            "answered: input_tokens=%s output_tokens=%s",
+            "answered: seconds=%.1f input_tokens=%s output_tokens=%s",
+            time.monotonic() - start,
             usage["inputTokens"],
             usage["outputTokens"],
         )
     except Exception as exc:
         log.exception("model call failed")
         text = BUDGET_MESSAGE if is_budget_denial(exc) else ERROR_MESSAGE
-    await asyncio.to_thread(lambda: post_message(slack_token(), channel, thread_ts, text))
+    await asyncio.to_thread(
+        slack.call, token, "chat.update", channel=channel, ts=thinking["ts"], text=text
+    )
 
 
 @app.entrypoint
