@@ -21,11 +21,12 @@ resource "aws_s3_bucket_public_access_block" "artifacts" {
 }
 
 resource "aws_s3_object" "runtime_zip" {
-  bucket     = aws_s3_bucket.artifacts.id
-  key        = "runtime/runtime.zip"
-  source     = "${local.dist}/runtime.zip"
-  etag       = filemd5("${local.dist}/runtime.zip")
-  depends_on = [aws_s3_bucket_versioning.artifacts] # version_id below needs versioning on
+  bucket = aws_s3_bucket.artifacts.id
+  key    = "runtime/runtime.zip"
+  source = "${local.dist}/runtime.zip"
+  # not etag: a 34 MB upload is multipart, so S3's etag is never the file's MD5 and would always differ
+  source_hash = filemd5("${local.dist}/runtime.zip")
+  depends_on  = [aws_s3_bucket_versioning.artifacts] # version_id below needs versioning on
 }
 
 resource "aws_iam_role" "runtime" {

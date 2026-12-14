@@ -53,17 +53,18 @@ resource "aws_cloudwatch_log_group" "bridge" {
   retention_in_days = 3
 }
 
+# No reserved concurrency: this account's concurrency quota is 10, and Lambda keeps 10 unreserved,
+# so any reservation is rejected. The quota itself caps the bridge.
 resource "aws_lambda_function" "bridge" {
-  function_name                  = local.bridge_name
-  role                           = aws_iam_role.bridge.arn
-  runtime                        = "python3.14"
-  architectures                  = ["arm64"]
-  handler                        = "agentic_sre.entrypoints.slack_bridge.handler.handler"
-  filename                       = "${local.dist}/bridge.zip"
-  source_code_hash               = filebase64sha256("${local.dist}/bridge.zip")
-  timeout                        = 30
-  memory_size                    = 256
-  reserved_concurrent_executions = 5
+  function_name    = local.bridge_name
+  role             = aws_iam_role.bridge.arn
+  runtime          = "python3.14"
+  architectures    = ["arm64"]
+  handler          = "agentic_sre.entrypoints.slack_bridge.handler.handler"
+  filename         = "${local.dist}/bridge.zip"
+  source_code_hash = filebase64sha256("${local.dist}/bridge.zip")
+  timeout          = 30
+  memory_size      = 256
 
   environment {
     variables = {
@@ -76,25 +77,11 @@ resource "aws_lambda_function" "bridge" {
 }
 
 # Auth NONE: Slack cannot sign SigV4. Requests are authenticated in code by the Slack signature.
+# Creating a NONE URL adds the public InvokeFunctionUrl + InvokeFunction (via URL only) statements
+# to the function policy by itself (seen 2026-12-14), so no aws_lambda_permission is declared.
 resource "aws_lambda_function_url" "bridge" {
   function_name      = aws_lambda_function.bridge.function_name
   authorization_type = "NONE"
-}
-
-resource "aws_lambda_permission" "url_invoke_url" {
-  statement_id           = "FunctionURLAllowPublicAccess"
-  action                 = "lambda:InvokeFunctionUrl"
-  function_name          = aws_lambda_function.bridge.function_name
-  principal              = "*"
-  function_url_auth_type = "NONE"
-}
-
-resource "aws_lambda_permission" "url_invoke_function" {
-  statement_id             = "FunctionURLAllowInvokeViaUrl"
-  action                   = "lambda:InvokeFunction"
-  function_name            = aws_lambda_function.bridge.function_name
-  principal                = "*"
-  invoked_via_function_url = true
 }
 
 output "slack_events_url" {
