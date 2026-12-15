@@ -6,6 +6,10 @@
 - **Amended by:** [ADR-0007](0007-propose-never-apply-pr-remediation.md) (2026-12-13): new request
   type `open_pr`, optional `recommended_fix` in the diagnosis, and the verifier also reviews the fix.
   The PR is opened by pipeline code, never by the model.
+- **Amended by:** [ADR-0008](0008-evidence-bound-judge.md) (2026-12-14): the verifier is an
+  evidence-bound LLM judge without tools whose rejections carry concrete revision requests; a
+  citation check in code runs before it; up to 3 rounds with an early stop; insufficient evidence
+  is reported as an unconfirmed hypothesis (`inconclusive`).
 
 ## Context
 

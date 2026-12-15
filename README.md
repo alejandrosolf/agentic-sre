@@ -20,9 +20,12 @@ Slack alert or @mention
   → Agent (Claude Opus): classifies the request (full diagnosis, point question or follow-up)
        and investigates with all read MCP tools (logs/metrics, changes, tickets, runbooks, infra
        repo) and skills; independent tool calls run in parallel
-  → Schema validation (Pydantic, deterministic)
-  → Verifier (Claude Opus): sees only the diagnosis and its cited evidence, and challenges it;
-       on rejection the agent investigates again (at most 2 rounds)
+  → Schema validation and citation check (deterministic): every cited snippet must appear in a
+       tool output of this run
+  → Verifier, an LLM judge without tools (Claude Opus): sees only the diagnosis and its cited
+       evidence and challenges it; on rejection it asks for concrete checks and the agent
+       investigates again (at most 3 rounds); evidence that stays insufficient is reported as an
+       unconfirmed hypothesis
   → Answer in the Slack thread, with the proposed fix as a diff when one applies
   → "@agent open the PR": the pipeline opens a pull request with the approved fix in a separate
        demo infrastructure repo; a person reviews and merges it

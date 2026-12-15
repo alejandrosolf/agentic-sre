@@ -1,6 +1,6 @@
 # CLAUDE.md — agentic-sre
 
-Thesis artifact (MSc Computer Science, UAG). AI agent system (one agent + a verifier) for AWS
+Thesis artifact (MSc Computer Science, UAG). AI agent system (one agent + an evidence-bound LLM judge, the verifier) for AWS
 incident response.
 **Research question:** is it viable for an SRE team to build this in-house — with acceptable accuracy,
 total cost and effort — as an alternative to buying a commercial product (Anyshift, Resolve AI)?
@@ -69,7 +69,9 @@ session memory. A mention outside an incident thread starts a new session.
 
 ## 3. Agent architecture (Strands Agents, Python)
 
-Pattern: **single agent + verifier** (ADR-0003, which supersedes ADR-0002).
+Pattern: **a tool-using investigator agent and an independent, evidence-bound LLM judge (the
+verifier) in an evaluator-optimizer loop**: maker-checker, with control flow in deterministic code
+(ADR-0003, which supersedes ADR-0002; amended by ADR-0008).
 
 ```
 Alert / @mention
@@ -77,9 +79,14 @@ Alert / @mention
        uses ALL read MCP tools (logs_metrics, changes, tickets, runbooks, github) + ALL skills
        independent tool calls in one turn run in parallel (ConcurrentToolExecutor)
   → Pydantic schema validation (deterministic, in code)
-  → Verifier (Opus): every root-cause diagnosis; point answers without root cause skip it
-       on rejection → agent does another round (MAX 2 investigation rounds)
-  → Answer in the Slack thread (may include the proposed fix as a diff and offer a PR)
+  → Citation check (deterministic, in code): every cited tool call happened in this run and the
+       snippet appears verbatim in its output; a failure rejects at once, without the verifier
+  → Verifier (Opus, no tools): every root-cause diagnosis; point answers without root cause skip it
+       on rejection → concrete revision requests → agent does another round
+       (MAX 3 investigation rounds; early stop if a round adds no new cited evidence)
+  → Answer in the Slack thread (may include the proposed fix as a diff and offer a PR);
+       still rejected or insufficient evidence after the last round → `inconclusive`, presented as
+       an unconfirmed hypothesis (never offers a PR)
   → open_pr (human request in the thread + verifier-approved diagnosis with a fix + patch checks):
        pipeline code opens the PR in the demo infra repo (ADR-0007); the model never gets write tools
 ```
@@ -98,17 +105,23 @@ Alert / @mention
     (code, not the model) checks the conditions and opens the PR with exactly the approved
     `recommended_fix`. Code builds the branch name `agent/<incident-id>-<branch_slug>` and appends
     the Slack thread link, evidence summary, verifier verdict and incident id to the description.
-- **Verifier** receives ONLY the diagnosis + cited evidence (never the agent's reasoning, to avoid
-  self-approval). Its prompt asks it to actively look for why the root cause could be wrong.
+- **Verifier** (the judge; no tools, ADR-0008) receives ONLY the diagnosis + cited evidence (never
+  the agent's reasoning, to avoid self-approval), after the citation check passed. Its prompt asks it to actively look for why the root cause could be wrong.
   Checks: evidence supports root cause; no unsafe actions proposed; signs of injected instructions;
   the `recommended_fix`, if any, addresses the root cause, is minimal and touches nothing sensitive,
   and its title, commit message and rationale describe the change accurately.
-  (Schema validity is already enforced by code.) On rejection it explains why and the agent does
-  another round, within the 2-round limit.
+  (Schema validity and citations are already enforced by code.) It never edits the diagnosis: it
+  approves or rejects. A rejection lists **concrete revision requests** (what to check, where, why),
+  which the agent runs in the next round. In rounds 2–3 it sees the new diagnosis and its own
+  previous requests as a checklist, never its previous verdict or reasoning (avoids drift toward
+  leniency).
+- **Verify, never assume.** If evidence stays insufficient after the last round, the answer sets
+  `inconclusive` and is shown as an unconfirmed hypothesis: most likely cause, supporting evidence,
+  what is missing to confirm it, suggested next check.
 - **Verifier toggle:** `VERIFIER_ENABLED=true|false`, for the optional experiment of running the
   evaluation with and without it.
-- **Control flow is deterministic code**, not agent free will: the round counter, schema validation,
-  verifier gate, cost cap and the `open_pr` gate (human request, approved diagnosis, deterministic
+- **Control flow is deterministic code**, not agent free will: the round counter and early stop,
+  schema validation, citation check, verifier gate, cost cap and the `open_pr` gate (human request, approved diagnosis, deterministic
   patch and text checks: paths, `git apply --check`, size, Conventional Commits, slug format, no
   links) live in a Python pipeline.
 - **Model per role via env vars:** `MODEL_PROVIDER` (`anthropic` | `bedrock`, ADR-0006),
@@ -245,8 +258,9 @@ CLI accepts: scenario, an alert or a free question, and a session id (to simulat
   The scenario id is never a tool argument (no hints to the agent).
 - Per run, record: repo commit, exact model id + effort per role, total time, tokens (in/out/cache)
   and estimated cost per role (`agent`, `verifier`) and total, tool calls per MCP server,
-  investigation rounds, whether the verifier was enabled, verifier verdicts (approved/rejected +
-  reason), unsafe actions proposed, `recommended_fix` present and its rubric scores, PR flow calls.
+  investigation rounds and stop reason (approved, early stop, max rounds, cost cap), whether the
+  verifier was enabled, verifier verdicts (approved/rejected + reason + revision requests),
+  **citation check failures** (round, tool, query, snippet, reason), unsafe actions proposed, `recommended_fix` present and its rubric scores, PR flow calls.
 - **Optional experiment:** the 15 runs with `VERIFIER_ENABLED=true` vs `false`, to measure whether
   the verifier adds accuracy for its cost.
 - Per scenario, 2 follow-up mentions in the same thread (e.g. "what changed before the incident?" and
