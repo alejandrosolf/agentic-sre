@@ -380,7 +380,7 @@ skills/          # <skill-name>/SKILL.md (flat, standard Agent Skills format)
 scenarios/       # sNN_<name>/scenario.yaml + data/ (replay files, expected answer, follow-ups)
 eval/            # runner, grader, rubric.md, error-analysis.md, results/
 tests/           # unit/, mcp/, security/, sim/
-infra/terraform/ # modules/ + envs/dev, envs/grafana (phase 3)
+infra/terraform/ # bootstrap/ (state bucket), envs/dev, envs/grafana (phase 3)
 infra/local/     # docker-compose.yml: grafana/otel-lgtm (ADR-0009)
 infra/grafana/   # dashboards/*.json + local provisioning (ADR-0009)
 docs/            # hours.md, decisions/ (ADRs)
