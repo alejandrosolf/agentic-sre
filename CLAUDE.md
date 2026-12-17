@@ -21,7 +21,8 @@ the user's approval; propose changes as an ADR in `docs/decisions/`.
 - **Ask before creating any AWS resource** (Terraform apply, AgentCore, Lambda, etc.).
   Calling the model (Claude API; Bedrock fallback, ADR-0006) during development is allowed, always
   under the per-run cost cap.
-- **Synthetic data only.** No real employer data, names, hostnames, accounts or tickets.
+- **Data:** synthetic scenarios, plus public benchmark data with a permissive licence kept with
+  its licence and attribution (RCAEval, ADR-0010). No real names, hostnames, accounts or tickets.
 - **No credentials in the repo.** Locally: AWS profiles (`aws login`) and the Claude API key in
   `.env`. In the cloud: no static model key (workload identity federation, ADR-0006); other secrets
   in SSM SecureString. `.env` is gitignored; `.env.example` documents variables.
@@ -53,7 +54,7 @@ the user's approval; propose changes as an ADR in `docs/decisions/`.
 - Out of scope: multi-agent architecture (future work, see ADR-0003), long-term memory, automatic
   remediation (applying fixes; proposing them as PRs is in scope, ADR-0007), AgentCore Browser,
   AgentCore Code Interpreter, Grafana as a tool the agent queries (future work, see ADR-0004;
-  Grafana as *our* observability backend is in scope, ADR-0009), any real employer data.
+  Grafana as *our* observability backend is in scope, ADR-0009).
 - **Ask before creating any account, resource or credential** for real integrations (Atlassian site,
   Slack users/tokens, CloudWatch data, the `agentic-sre-demo-infra` repo, the GitHub App and its
   key, secrets).
@@ -119,8 +120,9 @@ Alert / @mention
 - **Verify, never assume.** If evidence stays insufficient after the last round, the answer sets
   `inconclusive` and is shown as an unconfirmed hypothesis: most likely cause, supporting evidence,
   what is missing to confirm it, suggested next check.
-- **Verifier toggle:** `VERIFIER_ENABLED=true|false`, for the optional experiment of running the
-  evaluation with and without it.
+- **Verifier toggle:** `VERIFIER_ENABLED=true|false`, a development switch only. The verifier's
+  value is measured by grading the round-1 diagnosis in the same runs (ADR-0010), so the agent's
+  prompt and round-1 behaviour must not depend on this switch.
 - **Control flow is deterministic code**, not agent free will: the round counter and early stop,
   schema validation, citation check, verifier gate, cost cap and the `open_pr` gate (human request, approved diagnosis, deterministic
   patch and text checks: paths, `git apply --check`, size, Conventional Commits, slug format, no
@@ -253,10 +255,21 @@ CLI accepts: scenario, an alert or a free question, and a session id (to simulat
 
 ## 5. Evaluation
 
-- 5 scenarios: (1) container restarting due to OOM; (2) errors after a faulty deployment;
-  (3) latency from a slow dependency, with a misleading alert; (4) expired certificate or wrong
-  configuration, with a runbook and a prior ticket; (5) multiple causes.
-- Quantitative: triggered by each scenario's alert, 3 runs per scenario (15 total).
+- **Task set (ADR-0010): 20 synthetic + 10 RCAEval = 30 tasks, 3 trials each.**
+  - 5 base scenarios: (1) container restarting due to OOM; (2) errors after a faulty deployment;
+    (3) latency from a slow dependency, with a misleading alert; (4) expired certificate or wrong
+    configuration, with a runbook and a prior ticket; (5) multiple causes.
+  - 12 variants of them (same fault type; other service, time, noise, alert wording, misleading
+    signal): 2 per base scenario + 1 more for OOM and faulty deployment.
+  - 3 controls: alert noise (expect `inconclusive`, no PR), evidence gap (expect `inconclusive`),
+    traffic surge with no code fix (expect "no PR").
+  - 10 RCAEval RE2 cases (all 6 faults on Online Boutique + memory, socket, delay, loss on Train
+    Ticket; one case per cell drawn with a fixed seed). They are converted to replay and
+    anonymised; raw data is downloaded from a pinned revision with checksums, never committed.
+    Graded with a fault → category mapping and reported separately from H1 as external
+    validity. RE3 is not used (code faults without change records cannot be fairly graded).
+  - Every task has a reference solution checked before the first run.
+- Quantitative: triggered by each task's alert, 3 trials per task (90 runs).
 - Structured output (Pydantic-validated JSON): primary cause (category from a fixed list of 5),
   optional secondary causes (same list), affected component, contributing factor, evidence with refs.
 - **Cause categories (fixed list of 5):** `resource_exhaustion`, `faulty_deployment`,
@@ -265,10 +278,15 @@ CLI accepts: scenario, an alert or a free question, and a session id (to simulat
 - Auto-grading: 1 pt correct primary category, 0.5 pt correct component.
   Scenario 5 extra: `0.5 × (expected secondaries found / expected secondaries)`; if primary and an
   expected secondary are swapped, primary scores 0.5 instead of 1. Extra secondaries do not subtract
-  but are recorded. **H1 accuracy = % of runs with correct primary category**; the full score is
-  reported separately. Rubric lives in `eval/rubric.md`.
-- **Consistency:** in how many scenarios all 3 runs have the correct primary category, reported
-  next to H1 accuracy. The models reject temperature (§7), so run-to-run variation is real and is
+  but are recorded. **H1 accuracy = % of runs with correct primary category over the 20 synthetic
+  tasks** (on controls: the expected `inconclusive` / no-PR behaviour; a confident cause there is
+  also an **overclaim**). It is reported with a task-level Wilson 95 % interval. The full score,
+  RCAEval accuracy and a combined figure are reported separately. Rubric lives in
+  `eval/rubric.md`.
+- **Process metrics** (from the transcript, reported, not scored): key sources queried,
+  redundant tool calls, citation-check failures, rounds used.
+- **Consistency:** pass^3, i.e. in how many tasks all 3 trials have the correct primary category,
+  reported next to H1 accuracy. The models reject temperature (§7), so run-to-run variation is real and is
   part of whether a team can trust the system.
 - **Transcript review:** after the pilots and after the final evaluation, read the transcript of
   every failed run (from its run record) and classify the error cause in `eval/error-analysis.md`
@@ -281,7 +299,7 @@ CLI accepts: scenario, an alert or a free question, and a session id (to simulat
   (`git apply --check`); passes `terraform validate -backend=false` / lint. Also record fixes
   proposed when none should be (e.g. inconclusive) and whether a PR was opened only on a human
   request. Reported separately from H1.
-- **Where:** pilot runs local (CLI, Claude API direct); the final 15 runs on AgentCore, invoking Runtime
+- **Where:** pilot runs local (CLI, Claude API direct); the final runs on AgentCore, invoking Runtime
   directly (no Slack) so time and cost reflect the real deployment.
 - **Scenario selection in the cloud:** an SSM parameter set by the eval runner before each run.
   The scenario id is never a tool argument (no hints to the agent).
@@ -291,8 +309,14 @@ CLI accepts: scenario, an alert or a free question, and a session id (to simulat
   verifier was enabled, verifier verdicts (approved/rejected + reason + revision requests),
   **citation check failures** (round, tool, query, snippet, reason), unsafe actions proposed, `recommended_fix` present and its rubric scores, PR flow calls, and
   the full transcript (messages, tool calls and results; input to the transcript review).
-- **Optional experiment:** the 15 runs with `VERIFIER_ENABLED=true` vs `false`, to measure whether
-  the verifier adds accuracy for its cost.
+- **Verifier lift (ADR-0010; replaces the with/without experiment):** the round-1 diagnosis
+  (before any verifier feedback) is graded too. Round-1 vs final accuracy, harmful rejections
+  (correct round 1 → wrong final) and the verifier's cost give its value at no extra runs.
+- **Regression suite:** 4 tasks on Sonnet, manual dispatch, after changes to prompts, skills,
+  schemas or tools; tasks at pass^3 = 100 % in the pilots may graduate into it.
+- **Graders:** code wherever there is a reference answer; the user grades follow-ups (an LLM
+  grader only after calibration against those grades); a task at 0 % over all trials is checked
+  for being broken before it counts.
 - Per scenario, 2 follow-up mentions in the same thread (e.g. "what changed before the incident?" and
   a wrong hypothesis the system must reject with evidence). Rubric: correct & supported / partial /
   incorrect. Record whether the agent reused thread context or re-investigated.
@@ -377,6 +401,8 @@ Thesis defense: **August 2027**.
      `infra/**` (posted as a comment), apply on merge to `main`, manual `tf-destroy` behind a
      protected environment.
    - 1.1 Replay format + simulated clock + scenario 1 (expected answer, 2 follow-ups), schema tests.
+     ADR-0010: no AWS-only required fields (external cases fit), `key_sources` and a reference
+     solution per task.
    - 1.2 Four local MCP servers serving scenario 1, with tests.
    - 1.3 Vertical slice: the agent end-to-end with the `logs_metrics` server (ports, Claude API model
      adapter, structured output, console publisher, per-run metrics, cost cap, auto-grader, CLI).
@@ -391,9 +417,11 @@ Thesis defense: **August 2027**.
      `github` replay MCP server, the simulated PR flow behind the `open_pr` gate (CLI request
      "open the PR" with `--session`), scenario 1 `expected_fix.diff` and demo repo snapshot.
      ADR-0009: verifier, round, citation-check and skill attributes, and their dashboard panels.
-2. **Local evaluation:** scenarios 2–5 (each with its expected fix or "no PR"), injection variants
-   (including ADR-0007 tests a and c), eval runner (15 runs + 10 follow-ups) with fix grading,
-   consistency and the generated results report, pilots + transcript review
+2. **Local evaluation:** scenarios 2–5 (each with its expected fix or "no PR"), 12 variants and
+   3 controls, the RCAEval converter + seeded selection (ADR-0010), injection variants (including
+   ADR-0007 tests a and c), eval runner (all tasks × 3 + 10 follow-ups) with fix grading, round-1
+   grading, Wilson intervals, pass^3, process metrics and the generated results report, the
+   regression workflow, pilots + transcript review
    (`eval/error-analysis.md`), set cost threshold.
 3. **Cloud (ask before every apply):** Terraform for MCP servers on Runtime as Gateway targets,
    Gateway created **with semantic search enabled**, Cedar read-only policy, short-term Memory, agent
