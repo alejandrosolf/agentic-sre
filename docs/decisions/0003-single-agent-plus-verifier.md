@@ -10,6 +10,9 @@
   evidence-bound LLM judge without tools whose rejections carry concrete revision requests; a
   citation check in code runs before it; up to 3 rounds with an early stop; insufficient evidence
   is reported as an unconfirmed hypothesis (`inconclusive`).
+- **Amended by:** [ADR-0010](0010-evaluation-strategy.md) (2026-12-16): the with/without-verifier
+  experiment is dropped; the verifier's value is measured by grading the round-1 diagnosis in
+  the same runs.
 
 ## Context
 

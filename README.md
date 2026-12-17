@@ -61,18 +61,39 @@ Design decisions: [CLAUDE.md](CLAUDE.md) and [docs/decisions/](docs/decisions/).
 ## Repository layout
 
 ```
-src/agentic_sre/
-  core/          # ports, schemas, agent, verifier, pipeline, metrics
-  adapters/      # Claude API, Bedrock, MCP, AgentCore, Slack and console implementations of the ports
-  entrypoints/   # CLI, AgentCore Runtime app, Slack bridge (Lambda)
-  mcp_servers/   # replay engine + logs_metrics, changes, tickets, runbooks, github servers
-skills/          # diagnostic procedures, one <skill-name>/SKILL.md per skill
-scenarios/       # synthetic incident scenarios and expected answers
-eval/            # evaluation runner, grader, rubric, results
-tests/           # unit, MCP, security and simulation tests
-infra/terraform/ # AWS infrastructure
-docs/            # ADRs, hours log
+agentic-sre/
+├── src/agentic_sre/        ← the system, one Python package
+│   ├── core/               ← agent, verifier, pipeline, schemas, metrics, prompts;
+│   │                         knows nothing about Slack or AWS (ports and adapters)
+│   ├── adapters/           ← swappable implementations of each port
+│   │   ├── models/         ← Claude API (API key or workload identity) / Bedrock
+│   │   ├── publishers/     ← console / Slack
+│   │   ├── tools/          ← MCP client (local replay servers or AgentCore Gateway)
+│   │   └── memory/         ← session in a local file / AgentCore Memory
+│   ├── entrypoints/        ← how it starts: cli.py, agentcore_app.py,
+│   │   └── slack_bridge/     and the Slack bridge Lambda
+│   └── mcp_servers/        ← our replay MCP servers
+│       ├── replay/         ← shared: simulated clock, scenario loader
+│       └── logs_metrics/ changes/ tickets/ runbooks/ github/
+├── skills/                 ← the agent's SKILL.md files (diagnostic procedures)
+├── scenarios/              ← per task: replay data, expected answer, follow-ups;
+│                             external/ holds the RCAEval converter and pinned selection
+├── eval/                   ← runner, grader, rubric.md, error-analysis.md, results/
+├── tests/                  ← unit/ (fast), mcp/ (servers), security/ (injection, writes),
+│                             sim/ (scenarios with a mocked model)
+├── infra/
+│   ├── terraform/          ← bootstrap/ (state bucket), envs/dev/ (the stack),
+│   │                         envs/grafana/ (dashboards in Grafana Cloud)
+│   ├── slack/              ← Slack app manifest
+│   ├── local/              ← docker compose for the local observability stack
+│   └── grafana/            ← dashboards as JSON
+├── scripts/                ← packaging (Runtime and Lambda zips)
+├── docs/                   ← hours.md, setup guides, decisions/ (ADRs)
+└── .claude/skills/         ← Claude Code dev skills (not used by the agent)
 ```
+
+Code in `src/` follows the architecture; everything else follows the thesis: data
+(`scenarios/`), measurement (`eval/`), deployment (`infra/`) and evidence (`docs/`).
 
 ## Development
 
