@@ -52,7 +52,8 @@ the user's approval; propose changes as an ADR in `docs/decisions/`.
 - Remind the user to update `docs/hours.md` at the end of every work session / phase.
 - Out of scope: multi-agent architecture (future work, see ADR-0003), long-term memory, automatic
   remediation (applying fixes; proposing them as PRs is in scope, ADR-0007), AgentCore Browser,
-  AgentCore Code Interpreter, Grafana (future work, see ADR-0004), any real employer data.
+  AgentCore Code Interpreter, Grafana as a tool the agent queries (future work, see ADR-0004;
+  Grafana as *our* observability backend is in scope, ADR-0009), any real employer data.
 - **Ask before creating any account, resource or credential** for real integrations (Atlassian site,
   Slack users/tokens, CloudWatch data, the `agentic-sre-demo-infra` repo, the GitHub App and its
   key, secrets).
@@ -172,7 +173,7 @@ CLI accepts: scenario, an alert or a free question, and a session id (to simulat
   only). Organization, service account, rule and workspace ids are not secrets (Terraform env vars).
 - **AgentCore:** Runtime (hosts the agent and verifier), Gateway (exposes all MCP tools to the agent),
   Policy in Cedar (default-deny; reads allowlisted, the PR-flow writes only on the demo repo and
-  `agent/*` branches; evaluates every tool call), Observability (traces, tokens, latency),
+  `agent/*` branches; evaluates every tool call), Observability (traces, tokens, latency; ADR-0009),
   Memory **short-term only**, session = Slack thread. NO long-term memory (contaminates evaluation),
   NO Browser, NO Code Interpreter.
 - **Tool modes (ADR-0004):** `TOOLS_MODE=replay|real`; agent and verifier unchanged. Prompts and skills
@@ -221,10 +222,29 @@ CLI accepts: scenario, an alert or a free question, and a session id (to simulat
   with native locking, bucket from a bootstrap stack. Tag `project=agentic-sre` on every resource
   via `default_tags`. CI applies infra after step `ci/tf-plan-apply`; the CLI is kept for bootstrap
   and emergencies.
+- **Observability (ADR-0009): OpenTelemetry, emitted by Strands**, the only source of traces and
+  operational metrics. Follows the `gen_ai.*` conventions where they exist, plus `agentic_sre.*`
+  attributes from the metrics hooks: role, request type, round, verifier verdict + reason,
+  citation-check failures, estimated cost, stop reason (incl. `aborted_cost_cap`), skill loaded,
+  MCP server, tools mode, scenario (evaluation only, never shown to the agent), writes blocked by
+  Policy.
+  - Local: `grafana/otel-lgtm` via docker compose (`infra/local/`). Export is on only when
+    `OTEL_EXPORTER_OTLP_ENDPOINT` is set.
+  - Cloud: ADOT → CloudWatch / AgentCore Observability as the base (Transaction Search, spans in
+    the Runtime log group), plus the same dashboards in Grafana Cloud (free plan; account created
+    by the user, token in SSM). The dual-export route is verified in phase 3; fallbacks are in
+    the ADR.
+  - Dashboards are versioned JSON in `infra/grafana/`: file provisioning locally, Terraform
+    (`grafana_dashboard`, own stack `envs/grafana`) in the cloud.
+  - Sampling 100 %.
+  - Never put secrets or tokens in spans or logs. Prompt and tool content is captured locally;
+    in the cloud it is redacted (Strands `gen_ai_unredacted_attributes=`).
+  - The evaluation results come from the run records (runner report), not from traces.
 - **CI/CD:** GitHub Actions — lint, unit tests, MCP tests, scenario simulations (mocked model in CI;
   the real model only on manual dispatch).
 - **Cost hygiene:** no private VPC, no NAT Gateway; short CloudWatch log retention (3 days); short
-  idle timeout on Runtime sessions; AgentCore Observability enabled only when needed; no Secrets
+  idle timeout on Runtime sessions; spans in the Runtime log group with the same 3-day retention
+  (ADR-0009); no Secrets
   Manager / ECR when a free option exists. **AWS Budget US$5/month** (account-wide, AWS-side costs):
   alert at 80 %, budget action at 100 % denying `sts:GetWebIdentityToken` and Bedrock invocation to
   the Runtime role (reversed manually). **Model spend is billed by Anthropic** and invisible to AWS
@@ -247,6 +267,15 @@ CLI accepts: scenario, an alert or a free question, and a session id (to simulat
   expected secondary are swapped, primary scores 0.5 instead of 1. Extra secondaries do not subtract
   but are recorded. **H1 accuracy = % of runs with correct primary category**; the full score is
   reported separately. Rubric lives in `eval/rubric.md`.
+- **Consistency:** in how many scenarios all 3 runs have the correct primary category, reported
+  next to H1 accuracy. The models reject temperature (§7), so run-to-run variation is real and is
+  part of whether a team can trust the system.
+- **Transcript review:** after the pilots and after the final evaluation, read the transcript of
+  every failed run (from its run record) and classify the error cause in `eval/error-analysis.md`
+  (e.g. tool not queried, log misread, wrong hypothesis kept, invalid output, verifier missed it,
+  citation check rejected a correct answer). One cause per failed run, with a short note.
+- **Results report:** the eval runner builds the evaluation dashboard as a generated report
+  (`eval/results/<date>/report.md`) from the run records, not from traces (ADR-0009).
 - **Proposed fix (ADR-0007):** each scenario has an `expected_fix.diff` against the demo infra repo
   (or an expected "no PR"). Fix rubric: targets the correct root cause; minimal; applies cleanly
   (`git apply --check`); passes `terraform validate -backend=false` / lint. Also record fixes
@@ -260,7 +289,8 @@ CLI accepts: scenario, an alert or a free question, and a session id (to simulat
   and estimated cost per role (`agent`, `verifier`) and total, tool calls per MCP server,
   investigation rounds and stop reason (approved, early stop, max rounds, cost cap), whether the
   verifier was enabled, verifier verdicts (approved/rejected + reason + revision requests),
-  **citation check failures** (round, tool, query, snippet, reason), unsafe actions proposed, `recommended_fix` present and its rubric scores, PR flow calls.
+  **citation check failures** (round, tool, query, snippet, reason), unsafe actions proposed, `recommended_fix` present and its rubric scores, PR flow calls, and
+  the full transcript (messages, tool calls and results; input to the transcript review).
 - **Optional experiment:** the 15 runs with `VERIFIER_ENABLED=true` vs `false`, to measure whether
   the verifier adds accuracy for its cost.
 - Per scenario, 2 follow-up mentions in the same thread (e.g. "what changed before the incident?" and
@@ -324,14 +354,16 @@ src/agentic_sre/
   mcp_servers/   # replay/ (clock, loader), logs_metrics/, changes/, tickets/, runbooks/, github/
 skills/          # <skill-name>/SKILL.md (flat, standard Agent Skills format)
 scenarios/       # sNN_<name>/scenario.yaml + data/ (replay files, expected answer, follow-ups)
-eval/            # runner, grader, rubric.md, results/
+eval/            # runner, grader, rubric.md, error-analysis.md, results/
 tests/           # unit/, mcp/, security/, sim/
-infra/terraform/ # modules/ + envs/dev
+infra/terraform/ # modules/ + envs/dev, envs/grafana (phase 3)
+infra/local/     # docker-compose.yml: grafana/otel-lgtm (ADR-0009)
+infra/grafana/   # dashboards/*.json + local provisioning (ADR-0009)
 docs/            # hours.md, decisions/ (ADRs)
 .claude/skills/  # Claude Code dev skills (ponytail, ponytail-review), vendored, MIT
 ```
 
-## 9. Phase plan (approved 2026-12-05; revised 2026-12-06, 2026-12-12 and 2026-12-13)
+## 9. Phase plan (approved 2026-12-05; revised 2026-12-06, 2026-12-12, 2026-12-13 and 2026-12-16)
 
 Thesis defense: **August 2027**.
 
@@ -347,20 +379,27 @@ Thesis defense: **August 2027**.
    - 1.1 Replay format + simulated clock + scenario 1 (expected answer, 2 follow-ups), schema tests.
    - 1.2 Four local MCP servers serving scenario 1, with tests.
    - 1.3 Vertical slice: the agent end-to-end with the `logs_metrics` server (ports, Claude API model
-     adapter, structured output, console publisher, per-run metrics, cost cap, auto-grader, CLI). Closes with
-     1–2 approved pilot runs on scenario 1 using Sonnet.
+     adapter, structured output, console publisher, per-run metrics, cost cap, auto-grader, CLI).
+     ADR-0009: Strands OTel export (on when `OTEL_EXPORTER_OTLP_ENDPOINT` is set), the
+     `agentic_sre.run` span and the attributes that exist by then, `infra/local/` (`otel-lgtm`),
+     first operational dashboard in `infra/grafana/`. Closes with 1–2 approved pilot runs on
+     scenario 1 using Sonnet.
    - 1.4 Full core: remaining MCP servers, skills, verifier (+ toggle), round loop, local session
      memory **file-backed** (`runs/sessions/<id>.json`, because each CLI call is a new process),
      request classification by the agent itself (`Diagnosis` | `PointAnswer`), CLI `--session`.
      ADR-0007: `recommended_fix` (diff) in the diagnosis when it applies, verifier checks on it, the
      `github` replay MCP server, the simulated PR flow behind the `open_pr` gate (CLI request
      "open the PR" with `--session`), scenario 1 `expected_fix.diff` and demo repo snapshot.
+     ADR-0009: verifier, round, citation-check and skill attributes, and their dashboard panels.
 2. **Local evaluation:** scenarios 2–5 (each with its expected fix or "no PR"), injection variants
    (including ADR-0007 tests a and c), eval runner (15 runs + 10 follow-ups) with fix grading,
-   pilots, set cost threshold.
+   consistency and the generated results report, pilots + transcript review
+   (`eval/error-analysis.md`), set cost threshold.
 3. **Cloud (ask before every apply):** Terraform for MCP servers on Runtime as Gateway targets,
    Gateway created **with semantic search enabled**, Cedar read-only policy, short-term Memory, agent
-   Runtime, Observability; AgentCore adapters.
+   Runtime, Observability (ADR-0009: ADOT, Transaction Search, spans in the Runtime log group,
+   content redaction, Grafana Cloud export with its own Terraform stack `envs/grafana`,
+   `agentic_sre.policy.denied`); AgentCore adapters.
 4. **Slack:** app manifest, bridge Lambda, streaming publisher (plan / task cards / footer), the
    "@agent open the PR" request in a thread (simulated PR flow until phase 5).
 5. **Real integrations (ADR-0004):** Atlassian site and accounts, scenario seeding, CloudWatch /
@@ -369,4 +408,5 @@ Thesis defense: **August 2027**.
    SSM), `main` ruleset and CODEOWNERS, labeling workflow, GitHub official MCP server behind the
    Gateway with the PR-flow Cedar policy, security test b. Priority if time runs short:
    CloudWatch → GitHub PR flow → Jira/Confluence → Slack.
-6. **Final evaluation:** cloud evaluation in replay mode, real-mode runs, security tests, TCO data.
+6. **Final evaluation:** cloud evaluation in replay mode, real-mode runs, security tests,
+   transcript review of failed runs, TCO data.
