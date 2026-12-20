@@ -11,6 +11,7 @@ from agentic_sre.entrypoints.slack_bridge import handler as bridge
 
 SECRET = "test-secret"  # noqa: S105 (fake signing secret)
 NOW = 1_800_000_000
+REAL_SIGNING_SECRET = bridge.signing_secret
 
 
 def sign(body: str, ts: int = NOW) -> str:
@@ -48,7 +49,7 @@ class FakeClients:
 def clients(monkeypatch) -> FakeClients:
     fake = FakeClients()
     monkeypatch.setattr(bridge.boto3, "client", fake)
-    monkeypatch.setattr(bridge, "signing_secret", lambda: SECRET)
+    monkeypatch.setattr(bridge, "signing_secret", lambda refresh=False: SECRET)
     monkeypatch.setattr(bridge.time, "time", lambda: NOW)
     monkeypatch.setenv("AGENT_RUNTIME_ARN", "arn:aws:bedrock-agentcore:us-east-1:1:runtime/x")
     return fake
@@ -78,6 +79,26 @@ def test_rejects_bad_signature(clients) -> None:
     req["headers"]["x-slack-signature"] = "v0=bad"
     assert bridge.handler(req, CONTEXT) == {"statusCode": 401}
     assert clients.calls == []
+
+
+def test_rotated_secret_is_reloaded_once(clients, monkeypatch) -> None:
+    """Cached secret is stale after a rotation in SSM: the bridge reloads it and accepts Slack."""
+    reads = []
+    ssm = SimpleNamespace(
+        get_parameter=lambda **kw: reads.append(kw) or {"Parameter": {"Value": SECRET}}
+    )
+    monkeypatch.setattr(
+        bridge.boto3, "client", lambda service: ssm if service == "ssm" else clients(service)
+    )
+    monkeypatch.setattr(bridge, "signing_secret", REAL_SIGNING_SECRET)
+    monkeypatch.setattr(bridge, "_signing_secret", "old-secret")
+    monkeypatch.setenv("SLACK_SIGNING_SECRET_PARAM", "/agentic-sre/slack/signing-secret")
+
+    req = slack_request({"type": "url_verification", "challenge": "c"})
+    assert bridge.handler(req, CONTEXT) == {"statusCode": 200, "body": "c"}
+    assert len(reads) == 1  # one reload, then served from the cache
+    assert bridge.handler(req, CONTEXT) == {"statusCode": 200, "body": "c"}
+    assert len(reads) == 1
 
 
 def test_url_verification(clients) -> None:

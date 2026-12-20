@@ -23,9 +23,9 @@ MENTION = re.compile(r"<@[A-Z0-9]+>\s*")
 _signing_secret: str | None = None
 
 
-def signing_secret() -> str:
+def signing_secret(refresh: bool = False) -> str:
     global _signing_secret
-    if _signing_secret is None:
+    if _signing_secret is None or refresh:
         ssm = boto3.client("ssm")
         param = ssm.get_parameter(
             Name=os.environ["SLACK_SIGNING_SECRET_PARAM"], WithDecryption=True
@@ -51,12 +51,16 @@ def handle_slack(event: dict, context) -> dict:
     body = event.get("body") or ""
     if event.get("isBase64Encoded"):
         body = base64.b64decode(body).decode()
-    if not valid_signature(
-        signing_secret(),
+    request = (
         headers.get("x-slack-request-timestamp", ""),
         body,
         headers.get("x-slack-signature", ""),
         time.time(),
+    )
+    # A failure may mean the secret was rotated in SSM since this environment cached it.
+    if not (
+        valid_signature(signing_secret(), *request)
+        or valid_signature(signing_secret(refresh=True), *request)
     ):
         return {"statusCode": 401}
     if "x-slack-retry-num" in headers:  # first delivery was already acked and dispatched
