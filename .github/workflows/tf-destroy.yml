@@ -1,0 +1,58 @@
+# Manual destroy of the dev stack (ADR-0005). Waits for approval in the protected dev-destroy
+# environment, whose OIDC subject is the only non-main one the apply role trusts. The bootstrap
+# stack and the Slack secrets in SSM are not touched.
+name: tf-destroy
+
+on:
+  workflow_dispatch:
+    inputs:
+      confirm:
+        description: Type "dev" to destroy the dev stack
+        required: true
+
+permissions:
+  contents: read
+
+concurrency:
+  group: terraform-dev-apply # same queue as applies (terraform.yml)
+  cancel-in-progress: false
+
+jobs:
+  destroy:
+    if: inputs.confirm == 'dev'
+    runs-on: ubuntu-latest
+    environment: dev-destroy
+    permissions:
+      contents: read
+      id-token: write
+    env:
+      AWS_ACCOUNT_ID: "430118817260"
+      TF_IN_AUTOMATION: "true"
+      TF_VAR_anthropic_organization_id: ${{ vars.TF_VAR_ANTHROPIC_ORGANIZATION_ID }}
+      TF_VAR_anthropic_federation_rule_id: ${{ vars.TF_VAR_ANTHROPIC_FEDERATION_RULE_ID }}
+      TF_VAR_anthropic_service_account_id: ${{ vars.TF_VAR_ANTHROPIC_SERVICE_ACCOUNT_ID }}
+      TF_VAR_budget_email: ${{ secrets.TF_VAR_BUDGET_EMAIL }}
+    defaults:
+      run:
+        working-directory: infra/terraform/envs/dev
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+
+      - uses: hashicorp/setup-terraform@dfe3c3f87815947d99a8997f908cb6525fc44e9e # v4.0.1
+        with:
+          terraform_version: 1.17.3
+          terraform_wrapper: false
+
+      - uses: aws-actions/configure-aws-credentials@789683517d297d8e6dae7a179e3ab5483a61a739 # v6.3.3
+        with:
+          aws-region: us-east-1
+          role-to-assume: arn:aws:iam::${{ env.AWS_ACCOUNT_ID }}:role/agentic-sre-ci-apply
+
+      - name: Build zips # the config hashes them, even to destroy
+        working-directory: .
+        run: scripts/package.sh
+
+      - run: terraform init -input=false -backend-config="bucket=agentic-sre-tfstate-${AWS_ACCOUNT_ID}"
+      - run: terraform destroy -input=false -no-color -auto-approve
