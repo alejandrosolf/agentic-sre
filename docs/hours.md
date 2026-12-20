@@ -14,15 +14,16 @@ Categories: `design`, `dev`, `test`, `infra`, `eval`, `docs`, `ops/maintenance`.
 | 2026-12-14 | 1.x – Judge design | design, docs | 1.0 | Pattern terminology, judge with vs without tools, rounds and stopping, citation checks, same-model risk, research; ADR-0008 |
 | 2026-12-16 | 1.x – Observability design | design, docs | 0.5 | Strands OTel, AgentCore Observability, Grafana research; ADR-0009 (PR #9) |
 | 2026-12-16 | 2 – Evaluation strategy (planning) | design, eval, docs | 1.0 | Anthropic agent-evals guidance, public RCA benchmark survey, RCAEval dataset checks, ADR-0010; repo layout cleanup (PR #10) |
+| 2026-12-20 | 1.0c – CI plan/apply | infra, dev, test, docs | 1.0 | GitHub OIDC roles, plan/apply/destroy workflows, Slack secrets out of Terraform state, signing-secret reload, reproducible zips (PR #11) |
 
 ## Totals per phase
 
 | Phase | Hours |
 |---|---|
-| 1 – Local MVP (steps 1.0–1.4) | 10.0 |
+| 1 – Local MVP (steps 1.0–1.4) | 11.0 |
 | 2 – Local evaluation | 1.0 |
 | 3 – Cloud (AgentCore) | |
 | 4 – Slack | |
 | 5 – Real integrations | 0.5 |
 | 6 – Final evaluation + TCO | |
-| **Total** | **11.5** |
+| **Total** | **12.5** |
