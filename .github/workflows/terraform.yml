@@ -1,0 +1,144 @@
+# Terraform for the dev stack (ADR-0005): plan on pull requests (posted as a comment), apply on
+# main. The bootstrap stack (state bucket, these OIDC roles) is applied from the CLI only.
+name: Terraform
+
+on:
+  pull_request:
+    paths: &paths
+      - infra/terraform/envs/dev/**
+      - src/**
+      - pyproject.toml
+      - uv.lock
+      - scripts/package.sh
+      - .github/workflows/terraform.yml
+  push:
+    branches: [main]
+    paths: *paths
+
+permissions:
+  contents: read
+
+# Applies queue in their own group: a newer pending run replaces an older pending one, so a PR
+# plan must never share it. PR plans (-lock=false) only cancel older plans of the same PR.
+concurrency:
+  group: ${{ github.event_name == 'pull_request' && format('terraform-dev-pr-{0}', github.event.pull_request.number) || 'terraform-dev-apply' }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  AWS_ACCOUNT_ID: "430118817260"
+  TF_IN_AUTOMATION: "true"
+  TF_VAR_anthropic_organization_id: ${{ vars.TF_VAR_ANTHROPIC_ORGANIZATION_ID }}
+  TF_VAR_anthropic_federation_rule_id: ${{ vars.TF_VAR_ANTHROPIC_FEDERATION_RULE_ID }}
+  TF_VAR_anthropic_service_account_id: ${{ vars.TF_VAR_ANTHROPIC_SERVICE_ACCOUNT_ID }}
+  TF_VAR_budget_email: ${{ secrets.TF_VAR_BUDGET_EMAIL }}
+
+jobs:
+  terraform:
+    # Fork PRs get no OIDC token or secrets; only branches of this repo are planned.
+    if: github.event_name == 'push' || github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write
+      pull-requests: write
+    defaults:
+      run:
+        working-directory: infra/terraform/envs/dev
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          enable-cache: true
+
+      - uses: hashicorp/setup-terraform@dfe3c3f87815947d99a8997f908cb6525fc44e9e # v4.0.1
+        with:
+          terraform_version: 1.17.3
+          terraform_wrapper: false
+
+      - uses: aws-actions/configure-aws-credentials@789683517d297d8e6dae7a179e3ab5483a61a739 # v6.3.3
+        with:
+          aws-region: us-east-1
+          role-to-assume: arn:aws:iam::${{ env.AWS_ACCOUNT_ID }}:role/agentic-sre-ci-${{ github.event_name == 'push' && 'apply' || 'plan' }}
+
+      - name: Build zips
+        working-directory: .
+        run: scripts/package.sh
+
+      - run: terraform fmt -check -recursive ../..
+      - run: terraform init -input=false -backend-config="bucket=agentic-sre-tfstate-${AWS_ACCOUNT_ID}"
+      - run: terraform validate -no-color
+
+      - name: Plan
+        # The plan role cannot write the lock file; a plan reading state mid-apply is only stale.
+        run: terraform plan -input=false -no-color -out=tfplan ${{ github.event_name == 'pull_request' && '-lock=false' || '' }}
+
+      - name: Comment plan on the PR
+        if: github.event_name == 'pull_request'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR: ${{ github.event.pull_request.number }}
+          SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          terraform show -no-color tfplan > plan.txt
+          marker="<!-- terraform-plan-dev -->"
+          summary=$(grep -m1 -E '^(Plan:|No changes\.)' plan.txt || echo "See the plan")
+          {
+            echo "$marker"
+            echo "### Terraform plan: \`envs/dev\` (${SHA::7})"
+            echo "**$summary**"
+            echo
+            echo "<details><summary>Plan</summary>"
+            echo
+            echo '```'
+            # GitHub comments are capped at 65,536 characters; cut by characters, not bytes
+            python3 -c 'import sys; print(sys.stdin.read()[:60000], end="")' < plan.txt
+            echo '```'
+            echo "</details>"
+          } > comment.md
+          id=$(gh api "repos/$GITHUB_REPOSITORY/issues/$PR/comments" --paginate \
+            -q ".[] | select(.body | startswith(\"$marker\")) | .id" | head -1)
+          if [ -n "$id" ]; then
+            gh api -X PATCH "repos/$GITHUB_REPOSITORY/issues/comments/$id" -F body=@comment.md >/dev/null
+          else
+            gh pr comment "$PR" --body-file comment.md
+          fi
+
+      - name: Apply
+        id: apply
+        if: github.event_name == 'push'
+        run: |
+          set -o pipefail
+          terraform apply -input=false -no-color tfplan 2>&1 | tee apply.txt
+
+      # The PR is already merged when apply runs, so its outcome goes back to that PR as a comment.
+      - name: Report apply on the merged PR
+        if: always() && github.event_name == 'push'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          OUTCOME: ${{ steps.apply.outcome }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          case "$OUTCOME" in
+            success) title=":white_check_mark: Terraform apply succeeded" ;;
+            failure) title=":x: Terraform apply failed" ;;
+            *)       title=":warning: Terraform apply did not run (a step before it failed)" ;;
+          esac
+          {
+            echo "### $title: \`envs/dev\` (${GITHUB_SHA::7})"
+            echo
+            [ -f apply.txt ] && grep -m1 -E '^Apply complete!' apply.txt && echo
+            echo "[Workflow run]($RUN_URL)"
+            if [ -f apply.txt ]; then
+              echo
+              echo "<details><summary>Last 60 lines</summary>"
+              echo
+              echo '```'
+              tail -n 60 apply.txt
+              echo '```'
+              echo "</details>"
+            fi
+          } > report.md
+          cat report.md >> "$GITHUB_STEP_SUMMARY"
+          pr=$(gh api "repos/$GITHUB_REPOSITORY/commits/$GITHUB_SHA/pulls" -q '.[0].number // empty')
+          if [ -n "$pr" ]; then gh pr comment "$pr" --body-file report.md; fi

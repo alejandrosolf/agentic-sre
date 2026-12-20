@@ -1,4 +1,4 @@
-# Setup: walking skeleton (step 1.0b)
+# Setup: walking skeleton (steps 1.0b and 1.0c)
 
 Deploys the path Slack @mention → Lambda bridge → AgentCore Runtime (Opus 5.5 through the Claude
 API) → answer in the thread. Design: ADR-0005 and ADR-0006. Every `terraform apply` creates billed
@@ -21,9 +21,12 @@ AWS resources: run it yourself, after reading the plan.
 ```sh
 cd infra/terraform/bootstrap
 terraform init
-terraform apply          # creates the state bucket; its state stays local in this folder
+terraform apply          # state bucket + GitHub OIDC provider and CI roles; state stays local here
 terraform output -raw state_bucket
 ```
+
+From step 1.0c on, the dev stack is applied by CI (section 7); steps 3–4 describe the first
+deploy and the CLI fallback.
 
 ## 2. Federation rule in the Claude Console
 
@@ -101,13 +104,15 @@ terraform import aws_cloudwatch_log_group.runtime \
 terraform apply
 ```
 
-Re-run `./scripts/package.sh` and `terraform apply` after a code change: a new zip creates a new
-S3 object version, which redeploys the Runtime and the Lambda.
+After a code change, CI rebuilds the zips and applies on merge to `main`. The zips are
+reproducible, so only a real change creates a new S3 object version, which redeploys the Runtime
+and the Lambda.
 
 ## 4. Slack secrets in SSM
 
-Terraform created both parameters with a placeholder and ignores their values. Set the real ones
-without leaving them in the shell history:
+Terraform does not manage these parameters: refreshing a managed `aws_ssm_parameter` stores the
+decrypted value in the state. They are created and set only with the CLI (`--overwrite` creates or
+updates), without leaving the values in the shell history:
 
 ```sh
 read -rs SECRET   # paste the Signing Secret (Basic Information), then Enter
@@ -119,8 +124,13 @@ aws ssm put-parameter --overwrite --type SecureString \
 unset SECRET
 ```
 
-Set them **before** step 5. The Lambda caches the signing secret per execution environment. If it
-ran with the placeholder, run `terraform apply -replace=aws_lambda_function.bridge` to reload it.
+Set them **before** step 5. Both take effect without a redeploy: the Runtime reads the bot token
+on every answer, and the bridge reloads the signing secret once when a signature does not match
+the cached one.
+
+To rotate: the Signing Secret is regenerated in **Basic Information → App Credentials**. The bot
+token is replaced with **OAuth & Permissions → Revoke All OAuth Tokens** followed by reinstalling
+the app, which issues a new `xoxb-` token. Then set the new values as above.
 
 ## 5. Connect Slack
 
@@ -164,15 +174,39 @@ Model spend goes through the Claude API, which Anthropic bills, so this budget c
 Console credits and the workspace spend limit cap it. When either is reached, the bot gives the
 same answer.
 
+## 7. CI (step 1.0c)
+
+Workflows: [`terraform.yml`](../.github/workflows/terraform.yml) and
+[`tf-destroy.yml`](../.github/workflows/tf-destroy.yml). Pull requests that touch the dev stack,
+`src/`, the lockfile or the packaging script get a plan as a single comment, updated on every push.
+A merge to `main` applies. Credentials come from GitHub OIDC (roles in the bootstrap stack); no AWS
+key is stored in GitHub.
+
+Repository settings, once:
+
+- Variables `TF_VAR_ANTHROPIC_ORGANIZATION_ID`, `TF_VAR_ANTHROPIC_FEDERATION_RULE_ID`,
+  `TF_VAR_ANTHROPIC_SERVICE_ACCOUNT_ID` (not secrets).
+- Secret `TF_VAR_BUDGET_EMAIL`: `gh secret set TF_VAR_BUDGET_EMAIL`.
+- Environment `dev-destroy`, with yourself as required reviewer and deployments limited to
+  protected branches.
+
 ## Teardown
 
+Run **Actions → tf-destroy → Run workflow** on `main`, type `dev`, then approve the job when it
+waits for the `dev-destroy` environment. It destroys the dev stack only. The SSM parameters and the
+bootstrap stack stay; to remove everything:
+
 ```sh
-cd infra/terraform/envs/dev && terraform destroy
-# Only to remove everything; empty the versioned state bucket first:
-cd ../../bootstrap && terraform destroy
+aws ssm delete-parameters --names /agentic-sre/slack/signing-secret /agentic-sre/slack/bot-token
+# empty the versioned state bucket first:
+cd infra/terraform/bootstrap && terraform destroy
 ```
 
-## Sources (consulted 2026-12-13 to 2026-12-14)
+## Sources (consulted 2026-12-13 to 2026-12-20)
+
+- GitHub OIDC with AWS (trust policy, `sub` claim per event and environment): https://docs.github.com/en/actions/how-tos/secure-your-work/security-harden-deployments/oidc-in-aws
+- GitHub deployment environments (required reviewers, deployment branches): https://docs.github.com/en/actions/how-tos/deploy/configure-and-manage-deployments/manage-environments
+- Slack, rotating app credentials and revoking tokens: https://docs.slack.dev/authentication/best-practices-for-security
 
 - Claude workload identity federation (issuer, service account, rule, workspace scoping): https://platform.claude.com/docs/en/manage-claude/workload-identity-federation
 - Claude workload identity federation with AWS: https://platform.claude.com/docs/en/manage-claude/wif-providers/aws
