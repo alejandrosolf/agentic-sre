@@ -152,8 +152,12 @@ Runtime logs). Cost is estimated at $4 / $20 per MTok.
 
 ### Implemented and verified (2026-12-20)
 
-- **OIDC subjects** (GitHub OIDC reference): pull requests `repo:<owner>/<repo>:pull_request`,
-  branch pushes `…:ref:refs/heads/main`, jobs in an environment `…:environment:<name>`. Each role
+- **OIDC subjects** (GitHub OIDC reference): pull requests `<prefix>:pull_request`, branch
+  pushes `<prefix>:ref:refs/heads/main`, jobs in an environment `<prefix>:environment:<name>`.
+  This repo was created after GitHub's mid-2026 switch to **immutable subjects**, so the prefix
+  carries the owner and repo ids: `repo:alejandrosolf@133622595/agentic-sre@1485278735`, not
+  `repo:alejandrosolf/agentic-sre`. The first PR run failed on the name-only form; the prefix is
+  read from `gh api repos/<owner>/<repo>/actions/oidc/customization/sub`. Each role
   trusts an exact list (`StringEquals`) plus `aud = sts.amazonaws.com`. Fork PRs get no OIDC token,
   so the plan job is skipped for them.
 - **Roles** (bootstrap):
@@ -197,6 +201,7 @@ Runtime logs). Cost is estimated at $4 / $20 per MTok.
 GitHub and Terraform (step 1.0c, 2026-12-20)
 - GitHub OIDC reference (subject claim formats): https://docs.github.com/en/actions/reference/security/oidc
 - GitHub OIDC in AWS: https://docs.github.com/en/actions/how-tos/secure-your-work/security-harden-deployments/oidc-in-aws
+- GitHub changelog, *Immutable subject claims for GitHub Actions OIDC tokens* (2026-04-23): https://github.blog/changelog/2026-04-23-immutable-subject-claims-for-github-actions-oidc-tokens
 - GitHub deployment environments: https://docs.github.com/en/actions/how-tos/deploy/configure-and-manage-deployments/manage-environments
 - Terraform `removed` block: https://developer.hashicorp.com/terraform/language/resources/syntax#removing-resources
 - Terraform AWS provider, `aws_ssm_parameter` (`value`, `value_wo`): https://registry.terraform.io/providers/hashicorp/aws/latest/docs/resources/ssm_parameter

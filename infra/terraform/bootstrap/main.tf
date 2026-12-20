@@ -55,7 +55,9 @@ resource "aws_s3_bucket_lifecycle_configuration" "state" {
 # --- GitHub OIDC for CI (ADR-0005, step ci/tf-plan-apply) ---
 
 locals {
-  repo   = "alejandrosolf/agentic-sre"
+  # GitHub's immutable subject format (owner and repo ids), the default for repos created after
+  # mid-2026: `gh api repos/<owner>/<repo>/actions/oidc/customization/sub` shows the prefix.
+  sub    = "repo:alejandrosolf@133622595/agentic-sre@1485278735"
   oidc   = "token.actions.githubusercontent.com"
   ci_arn = "arn:aws:iam::${data.aws_caller_identity.current.account_id}:role/agentic-sre-ci-*"
 }
@@ -68,8 +70,8 @@ resource "aws_iam_openid_connect_provider" "github" {
 # Trust for one exact OIDC subject list; "sub" is set by GitHub per event or environment.
 data "aws_iam_policy_document" "trust" {
   for_each = {
-    plan  = ["repo:${local.repo}:pull_request"]
-    apply = ["repo:${local.repo}:ref:refs/heads/main", "repo:${local.repo}:environment:dev-destroy"]
+    plan  = ["${local.sub}:pull_request"]
+    apply = ["${local.sub}:ref:refs/heads/main", "${local.sub}:environment:dev-destroy"]
   }
   statement {
     actions = ["sts:AssumeRoleWithWebIdentity"]
