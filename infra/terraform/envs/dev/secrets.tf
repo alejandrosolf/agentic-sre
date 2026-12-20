@@ -1,19 +1,23 @@
-# Slack secrets (ADR-0005). Terraform only creates placeholders; the real values are set with
-# `aws ssm put-parameter --overwrite` and never reach the repo or the state.
-resource "aws_ssm_parameter" "slack_signing_secret" {
-  name  = "/agentic-sre/slack/signing-secret"
-  type  = "SecureString"
-  value = "placeholder"
+# Slack secrets (ADR-0005). SSM SecureString parameters created and set only with the AWS CLI
+# (docs/setup-walking-skeleton.md). Terraform does not manage them: refreshing a managed
+# aws_ssm_parameter stores the decrypted value in the state, even with ignore_changes.
+locals {
+  slack_signing_secret_param = "/agentic-sre/slack/signing-secret"
+  slack_bot_token_param      = "/agentic-sre/slack/bot-token"
+  ssm_param_arn              = "arn:aws:ssm:${local.region}:${local.account_id}:parameter"
+}
+
+# Stop managing the parameters that earlier versions created; the parameters themselves stay.
+removed {
+  from = aws_ssm_parameter.slack_signing_secret
   lifecycle {
-    ignore_changes = [value]
+    destroy = false
   }
 }
 
-resource "aws_ssm_parameter" "slack_bot_token" {
-  name  = "/agentic-sre/slack/bot-token"
-  type  = "SecureString"
-  value = "placeholder"
+removed {
+  from = aws_ssm_parameter.slack_bot_token
   lifecycle {
-    ignore_changes = [value]
+    destroy = false
   }
 }

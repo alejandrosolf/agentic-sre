@@ -29,7 +29,7 @@ resource "aws_iam_role_policy" "bridge" {
       {
         Effect   = "Allow"
         Action   = "ssm:GetParameter"
-        Resource = aws_ssm_parameter.slack_signing_secret.arn
+        Resource = "${local.ssm_param_arn}${local.slack_signing_secret_param}"
       },
       {
         Effect   = "Allow"
@@ -68,7 +68,7 @@ resource "aws_lambda_function" "bridge" {
 
   environment {
     variables = {
-      SLACK_SIGNING_SECRET_PARAM = aws_ssm_parameter.slack_signing_secret.name
+      SLACK_SIGNING_SECRET_PARAM = local.slack_signing_secret_param
       AGENT_RUNTIME_ARN          = aws_bedrockagentcore_agent_runtime.agent.agent_runtime_arn
     }
   }

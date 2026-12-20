@@ -20,6 +20,20 @@ resource "aws_s3_bucket_public_access_block" "artifacts" {
   restrict_public_buckets = true
 }
 
+# Each deploy uploads a new zip version; keep the last 3 old ones for rollback, expire the rest.
+resource "aws_s3_bucket_lifecycle_configuration" "artifacts" {
+  bucket = aws_s3_bucket.artifacts.id
+  rule {
+    id     = "expire-old-versions"
+    status = "Enabled"
+    filter {}
+    noncurrent_version_expiration {
+      noncurrent_days           = 30
+      newer_noncurrent_versions = 3
+    }
+  }
+}
+
 resource "aws_s3_object" "runtime_zip" {
   bucket = aws_s3_bucket.artifacts.id
   key    = "runtime/runtime.zip"
@@ -79,7 +93,7 @@ resource "aws_iam_role_policy" "runtime" {
       {
         Effect   = "Allow"
         Action   = "ssm:GetParameter"
-        Resource = aws_ssm_parameter.slack_bot_token.arn
+        Resource = "${local.ssm_param_arn}${local.slack_bot_token_param}"
       },
     ]
   })
@@ -115,7 +129,7 @@ resource "aws_bedrockagentcore_agent_runtime" "agent" {
   environment_variables = {
     AGENT_MODEL_ID               = var.agent_model_id
     AGENT_EFFORT                 = var.agent_effort
-    SLACK_BOT_TOKEN_PARAM        = aws_ssm_parameter.slack_bot_token.name
+    SLACK_BOT_TOKEN_PARAM        = local.slack_bot_token_param
     ANTHROPIC_ORGANIZATION_ID    = var.anthropic_organization_id
     ANTHROPIC_FEDERATION_RULE_ID = var.anthropic_federation_rule_id
     ANTHROPIC_SERVICE_ACCOUNT_ID = var.anthropic_service_account_id

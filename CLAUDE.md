@@ -213,8 +213,9 @@ CLI accepts: scenario, an alert or a free question, and a session id (to simulat
   AgentCore Runtime via IAM with a session id derived from the thread (AgentCore session ids have a
   minimum length — derive e.g. `slack-<team>-<channel>-<thread_ts>`). **The Runtime posts to Slack**,
   not the Lambda (ADR-0005). Slack cannot call the Runtime directly (SigV4/JWT vs Slack HMAC).
-- **Secrets:** SSM Parameter Store SecureString (standard tier). Terraform creates placeholders and
-  ignores values; real values are set with the AWS CLI, never in the repo or Terraform state.
+- **Secrets:** SSM Parameter Store SecureString (standard tier), created and set only with the AWS
+  CLI. Terraform never manages a secret parameter (a managed `aws_ssm_parameter` keeps the
+  decrypted value in the state); it builds their ARNs from the names. Never in the repo or state.
 - **Gateway semantic tool search:** enabled **when the gateway is created** in phase 3 (cannot be
   enabled later; ADR-0003/0004). Targets use DEFAULT listing mode (DYNAMIC is incompatible with
   semantic search and outbound 3LO).

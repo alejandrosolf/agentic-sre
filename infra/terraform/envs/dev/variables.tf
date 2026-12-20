@@ -1,6 +1,7 @@
 variable "budget_email" {
-  description = "Email for the AWS Budget alerts. Set it in terraform.tfvars (gitignored)."
+  description = "Email for the AWS Budget alerts. terraform.tfvars locally, the TF_VAR_BUDGET_EMAIL secret in CI."
   type        = string
+  sensitive   = true # plans are posted as comments on a public repo
 }
 
 variable "agent_model_id" {
