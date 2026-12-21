@@ -63,29 +63,53 @@ class FakeAgent:
         return FakeResult()
 
 
-def run_answer(monkeypatch, agent: FakeAgent) -> list[tuple]:
+def run_answer(monkeypatch, agent: FakeAgent, reject_blocks: bool = False) -> list[tuple]:
     calls = []
 
     def fake_call(token, method, **fields):
         calls.append((method, fields))
+        if reject_blocks and "blocks" in fields:
+            raise RuntimeError("chat.postMessage failed: invalid_blocks")
         return {"ok": True, "ts": "999.1"}
 
+    monkeypatch.setenv("AGENT_MODEL_ID", "claude-test")
+    monkeypatch.setenv("AGENT_EFFORT", "high")
     monkeypatch.setattr(rt, "slack_token", lambda: "xoxb-test")
     monkeypatch.setattr(rt.slack, "call", fake_call)
-    monkeypatch.setattr(rt, "make_agent", lambda: agent)
+    monkeypatch.setattr(rt, "make_agent", lambda model_id, effort: agent)
     asyncio.run(rt.answer("hi", "C1", "1.2"))
     return calls
 
 
-def test_answer_posts_thinking_then_replaces_it(monkeypatch) -> None:
+def test_answer_is_a_new_reply_with_a_footer(monkeypatch) -> None:
     calls = run_answer(monkeypatch, FakeAgent())
-    assert calls == [
-        ("chat.postMessage", {"channel": "C1", "thread_ts": "1.2", "text": rt.THINKING_MESSAGE}),
-        ("chat.update", {"channel": "C1", "ts": "999.1", "text": "the answer"}),
-    ]
+    assert calls[0] == (
+        "chat.postMessage",
+        {"channel": "C1", "thread_ts": "1.2", "text": rt.THINKING_MESSAGE},
+    )
+    method, reply = calls[1]
+    assert method == "chat.postMessage" and reply["thread_ts"] == "1.2"
+    assert reply["text"] == "the answer"
+    answer_block, footer_block = reply["blocks"]
+    assert answer_block == {"type": "markdown", "text": "the answer"}
+    assert footer_block["elements"][0]["text"].startswith("claude-test (high) · 1/2 tokens · ")
+    assert calls[2] == (
+        "chat.update",
+        {"channel": "C1", "ts": "999.1", "text": rt.NO_TOOLS_MESSAGE},
+    )
 
 
-def test_answer_replaces_thinking_with_budget_message(monkeypatch) -> None:
+def test_budget_denial_is_the_reply(monkeypatch) -> None:
     denied = api_error(anthropic.PaymentRequiredError, 402, "payment required")
-    calls = run_answer(monkeypatch, FakeAgent(denied))
-    assert calls[-1] == ("chat.update", {"channel": "C1", "ts": "999.1", "text": rt.BUDGET_MESSAGE})
+    method, reply = run_answer(monkeypatch, FakeAgent(denied))[1]
+    assert method == "chat.postMessage" and reply["text"] == rt.BUDGET_MESSAGE
+    assert "tokens" not in reply["blocks"][1]["elements"][0]["text"]
+
+
+def test_rejected_blocks_fall_back_to_plain_text(monkeypatch) -> None:
+    calls = run_answer(monkeypatch, FakeAgent(), reject_blocks=True)
+    assert calls[2] == (
+        "chat.postMessage",
+        {"channel": "C1", "thread_ts": "1.2", "text": "the answer"},
+    )
+    assert calls[3][0] == "chat.update"

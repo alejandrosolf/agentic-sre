@@ -1,7 +1,9 @@
 """AgentCore Runtime entrypoint for the walking skeleton (ADR-0005, ADR-0006).
 
 The Slack bridge invokes it with {"prompt", "channel", "thread_ts"}. It acknowledges at once and
-answers in the Slack thread from a background task, so the bridge never waits for the model.
+answers in the Slack thread from a background task, so the bridge never waits for the model. The
+answer is a new thread reply with a footer, so Slack notifies when it is ready; the first message
+is where tool calls will be listed.
 """
 
 import asyncio
@@ -25,6 +27,7 @@ SYSTEM_PROMPT = (
     "You have no tools yet: answer briefly in English and say so if a question needs live data."
 )
 THINKING_MESSAGE = ":hourglass_flowing_sand: Thinking…"
+NO_TOOLS_MESSAGE = "No tools used."
 BUDGET_MESSAGE = "Monthly budget limit reached."
 ERROR_MESSAGE = "Sorry, something went wrong while answering. The error was logged."
 BUDGET_HINTS = ("credit balance", "spend limit", "usage limit")
@@ -56,12 +59,20 @@ def slack_token() -> str:
     return param["Parameter"]["Value"]
 
 
-def make_agent() -> Agent:
+def make_agent(model_id: str, effort: str) -> Agent:
     return Agent(
-        model=build_model(os.environ["AGENT_MODEL_ID"], os.environ.get("AGENT_EFFORT", "high")),
+        model=build_model(model_id, effort),
         system_prompt=SYSTEM_PROMPT,
         callback_handler=None,
     )
+
+
+def footer(model_id: str, effort: str, seconds: float, usage: dict | None) -> str:
+    parts = [f"{model_id} ({effort})"]
+    if usage:
+        parts.append(f"{usage['inputTokens']}/{usage['outputTokens']} tokens")  # in/out
+    parts.append(f"{seconds:.1f} s")
+    return " · ".join(parts)
 
 
 @app.async_task
@@ -76,11 +87,13 @@ async def answer(prompt: str, channel: str, thread_ts: str) -> None:
         thread_ts=thread_ts,
         text=THINKING_MESSAGE,
     )
+    model_id, effort = os.environ["AGENT_MODEL_ID"], os.environ.get("AGENT_EFFORT", "high")
     start = time.monotonic()
+    usage = None
     try:
-        agent = await asyncio.to_thread(make_agent)
+        agent = await asyncio.to_thread(make_agent, model_id, effort)
         result = await agent.invoke_async(prompt)
-        text = str(result).strip() or ERROR_MESSAGE  # Slack rejects an empty update
+        text = str(result).strip() or ERROR_MESSAGE  # Slack rejects an empty block
         usage = result.metrics.accumulated_usage
         log.info(
             "answered: seconds=%.1f input_tokens=%s output_tokens=%s",
@@ -91,8 +104,33 @@ async def answer(prompt: str, channel: str, thread_ts: str) -> None:
     except Exception as exc:
         log.exception("model call failed")
         text = BUDGET_MESSAGE if is_budget_denial(exc) else ERROR_MESSAGE
+    # shortcut: 12,000 is Slack's limit for markdown blocks; long diagnoses need splitting (1.4)
+    text = text[:12000]
+    blocks = [
+        {"type": "markdown", "text": text},
+        {
+            "type": "context",
+            "elements": [
+                {
+                    "type": "mrkdwn",
+                    "text": footer(model_id, effort, time.monotonic() - start, usage),
+                }
+            ],
+        },
+    ]
+    # the answer goes first: it matters more than relabelling the first message
+    reply = {
+        "channel": channel,
+        "thread_ts": thread_ts,
+        "text": text,
+    }  # text: notification fallback
+    try:
+        await asyncio.to_thread(slack.call, token, "chat.postMessage", **reply, blocks=blocks)
+    except RuntimeError:  # Slack said ok=false; a network error is not retried (it may have posted)
+        log.warning("Slack rejected the blocks, posting plain text", exc_info=True)
+        await asyncio.to_thread(slack.call, token, "chat.postMessage", **reply)
     await asyncio.to_thread(
-        slack.call, token, "chat.update", channel=channel, ts=thinking["ts"], text=text
+        slack.call, token, "chat.update", channel=channel, ts=thinking["ts"], text=NO_TOOLS_MESSAGE
     )
 
 

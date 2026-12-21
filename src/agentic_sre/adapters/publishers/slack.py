@@ -9,7 +9,10 @@ def call(token: str, method: str, **fields) -> dict:
     req = urllib.request.Request(
         f"https://slack.com/api/{method}",
         data=json.dumps(fields).encode(),
-        headers={"Authorization": f"Bearer {token}", "Content-Type": "application/json"},
+        headers={
+            "Authorization": f"Bearer {token}",
+            "Content-Type": "application/json; charset=utf-8",
+        },
     )
     with urllib.request.urlopen(req, timeout=10) as resp:  # noqa: S310 (fixed https URL)
         body = json.load(resp)
