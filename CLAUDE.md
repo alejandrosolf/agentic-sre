@@ -152,12 +152,15 @@ CLI accepts: scenario, an alert or a free question, and a session id (to simulat
   `task_display_mode = "plan"`. The agent opens the plan (`plan_update` chunk). Tasks are per
   investigation phase / tool (e.g. "Querying logs_metrics", "Reading runbook", "Verifier"), each a
   `task_update` chunk: id, title, status `pending|in_progress|complete|error`, details = MCP tools
-  called, output = short summary. The verifier is a task with verdict + reason. Then the final
-  answer.
+  called, output = short summary. The verifier is a task with verdict + reason. The stream is
+  stopped there: it stays as the record of what was done.
+- **The final answer is a second thread reply** (`chat.postMessage`, `markdown` block), so Slack
+  notifies when the diagnosis is ready; an edited message notifies no one. Without a stream (e.g.
+  alert runs with no `recipient_user_id`), the first message is `chat.postMessage` + `chat.update`.
 - Published by a Slack adapter of the step-publisher port, driven by Strands hooks/callbacks. In the
   CLI the same port prints to the console.
-- **Footer:** Block Kit `context` block: models per role, total tokens (in/out/cache), estimated cost
-  in USD prefixed with "≈", total time. Tokens summed from Strands usage metrics across both roles;
+- **Footer** (on the answer): Block Kit `context` block: models per role, total tokens
+  (in/out/cache), estimated cost in USD prefixed with "≈", total time, verifier verdict. Tokens summed from Strands usage metrics across both roles;
   cost from a per-model price table in config. Same data goes to the per-run metrics record.
 - Verified 2026-12-05 (docs.slack.dev): streams need `chat:write`; in channels `recipient_user_id`
   and `recipient_team_id` are required; max 10 min per stream; max 50 tasks/message; `details`/`output`

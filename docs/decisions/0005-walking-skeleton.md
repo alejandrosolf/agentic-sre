@@ -128,6 +128,17 @@ Runtime logs). Cost is estimated at $4 / $20 per MTok.
   this ADR keeps out of the Lambda. Kept as is.
 - **Formatting:** the model answers in Markdown, and Slack's `text` field shows `**bold**`
   literally. The Slack publisher handles formatting in phase 4.
+- **Answer as a second reply (2026-12-20, replaces the `chat.update` above):** an edited message
+  sends no notification, so the user could not tell when the answer was ready. The answer is now a
+  new thread reply: a `markdown` block (standard Markdown, so `**bold**` renders; 12,000 characters
+  per message) and a `context` footer with model, effort, tokens in / out and time
+  (e.g. `claude-opus-5-5 (high) · 1234/569 tokens · 7.2 s`). The "Thinking…" message
+  becomes "No tools used.", the place where tool calls will be listed. Cost joins the footer with
+  the price table (step 1.3) and the verifier verdict with the verifier (step 1.4). CLAUDE.md §3
+  follows the same split for the streamed steps.
+  Verified 2026-12-20 with a test post: Slack accepts the `markdown` block from this bot without
+  the Agents feature's `assistant:write` scope installed. If Slack ever rejects the blocks
+  (`ok=false`), the answer is posted again as plain text.
 - **Deploy findings** (fixed in Terraform):
   - Lambda reserved concurrency is rejected on this account (quota 10).
   - A 34 MB zip uploads as multipart, so its S3 ETag is not its MD5 and would redeploy the Runtime
@@ -236,6 +247,9 @@ Terraform
 Slack
 - Events API (3-second ack, retries, retry headers): https://docs.slack.dev/apis/events-api/
 - Verifying requests from Slack (v0 HMAC-SHA256 signature, 5-minute tolerance): https://docs.slack.dev/authentication/verifying-requests-from-slack/
+- `chat.postMessage` (`text` as notification fallback with `blocks`; 2026-12-20): https://docs.slack.dev/reference/methods/chat.postMessage/
+- Markdown block (standard Markdown, 12,000 characters per payload; 2026-12-20): https://docs.slack.dev/reference/block-kit/blocks/markdown-block/
+- Context block (up to 10 elements; 2026-12-20): https://docs.slack.dev/reference/block-kit/blocks/context-block/
 
 Secondary sources (community; used for cost estimates, not as authority)
 - AgentCore pricing, costs that bill while the agent idles (AWS Builder Center): https://builder.aws.com/content/3KC60kJzFVDfHVxJ5CNecLZVPmA/amazon-bedrock-agentcore-pricing-hidden-costs-that-bill-while-your-agent-idles
