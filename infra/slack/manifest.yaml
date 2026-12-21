@@ -2,7 +2,7 @@
 # `slack_events_url` output of infra/terraform/envs/dev.
 display_information:
   name: agentic-sre
-  description: AI incident response for AWS (thesis prototype, synthetic data only).
+  description: AI incident response platform (thesis prototype).
 features:
   bot_user:
     display_name: agentic-sre
