@@ -6,7 +6,7 @@ variable "budget_email" {
 
 variable "agent_model_id" {
   type    = string
-  default = "claude-opus-5-5"
+  default = "claude-opus-5-6"
 }
 
 variable "agent_effort" {
