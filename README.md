@@ -57,7 +57,8 @@ Slack alert or @mention
 - **Why a single agent:** for this problem size, one agent with on-demand skills is cheaper and keeps
   the reasoning coherent; see [ADR-0003](docs/decisions/0003-single-agent-plus-verifier.md).
 
-Design decisions: [CLAUDE.md](CLAUDE.md) and [docs/decisions/](docs/decisions/).
+Design decisions: [CLAUDE.md](CLAUDE.md) (summary), [.claude/rules/](.claude/rules/) (detail per topic) and
+[docs/decisions/](docs/decisions/) (ADRs). Plan and status: [docs/phase-plan.md](docs/phase-plan.md).
 
 ## Repository layout
 
@@ -89,7 +90,8 @@ agentic-sre/
 │   ├── local/              ← docker compose for the local observability stack
 │   └── grafana/            ← dashboards as JSON
 ├── scripts/                ← packaging (Runtime and Lambda zips)
-├── docs/                   ← hours.md, setup guides, decisions/ (ADRs)
+├── docs/                   ← hours.md, phase-plan.md, setup guides, decisions/ (ADRs)
+├── .claude/rules/          ← design rules per topic, loaded by Claude Code on demand
 └── .claude/skills/         ← Claude Code dev skills (not used by the agent)
 ```
 
