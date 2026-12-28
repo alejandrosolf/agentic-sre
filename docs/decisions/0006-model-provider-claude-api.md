@@ -5,6 +5,10 @@
 - **Amends:** ADR-0005 (model setting and cost control). ADR-0003's design is unchanged: the model
   stays behind the Model port and is chosen per role by environment variables.
 
+> **Amended 2026-12-28:** both roles move from Claude Opus 5.5 to **Claude Opus 5.6**
+> (`claude-opus-5-6`), still through the Claude API. See
+> [Amendment: Claude Opus 5.6](#amendment-2026-12-28-claude-opus-56). The text below is kept as it was decided.
+
 ## Context
 
 The design assumed Claude Opus 5.5 on Amazon Bedrock for both roles (ADR-0003, ADR-0005). While
@@ -109,6 +113,53 @@ deciding whether to move back. Both keep inference and billing inside AWS. The u
 Support (Account and billing) to review the account's Bedrock model eligibility and Marketplace
 registration, and the outcome is recorded here.
 
+## Amendment (2026-12-28): Claude Opus 5.6
+
+Anthropic released Claude Opus 5.6 on 2026-12-21. Both roles use it from now on (`claude-opus-5-6`),
+and Claude Sonnet 5.6 (`claude-sonnet-5-6`) replaces Sonnet 5.5 for development and the regression
+suite. Moving now, before any scenario or pilot exists, costs one configuration change; moving
+later would mean repeating runs.
+
+**What stays the same:** the provider, WIF, the prices ($4 / $20 per MTok, cache read $0.20), the
+effort levels, and the rejection of sampling parameters and forced `tool_choice`. Opus 5.6 retires
+no earlier than 2027-12-21 (Opus 5.5: 2027-09-22), after the thesis defense.
+
+**Effort:** `high` stays explicit for both roles (ADR-0008). Anthropic recommends starting at
+`medium` and testing, so the pilots compare the two levels before the freeze (ADR-0010).
+
+**Data retention:** Opus 5.6 requires 30-day retention of prompts and outputs. An organization with
+standard retention already meets it. A real adopter under zero data retention cannot use this model
+without Anthropic's authorization, which adds to the data-path trade-off above.
+
+**Checked with live calls (anthropic 2.20.0, strands-agents 1.69.0, effort `high`):**
+
+| Check | Result |
+|---|---|
+| `claude-opus-5-6` with the local API key, whose workspace is the Runtime's | Answers, so the retention requirement is met |
+| Two user turns with tool use | Works; thinking blocks are replayed unchanged |
+| Forced structured output | Strands does not know the id (nor does 1.70.0): a 400, then a retry with native structured output succeeds. A `model_info` override avoids the 400 |
+| Structured output requested only in the last turn | Strands adds a tool, which edits the history: a 400, then a retry **without the earlier thinking** |
+| Structured output model set on the agent from the first call | No 400; the thinking is kept |
+| `claude-sonnet-5-6`: two turns with tool use, then structured output | Works, with the same history-edit retry |
+
+Not tested yet: `claude-opus-5-6` through WIF. The first @mention after the deploy checks it.
+
+**Rules that follow:**
+
+- **Append-only history.** System prompt, tool list and past messages never change within a
+  session. The structured output model is set on the agent from the start. Strands' default
+  sliding window (40 messages) is replaced by `NullConversationManager`: a three-round
+  investigation could pass 40 messages, and trimming would drop evidence and reasoning. Context
+  size is not the limit (1M tokens); the per-run cost cap is.
+- **Only a finished answer is shown.** A `refusal` is an HTTP 200 that can carry partial text, and
+  Strands reports it only as a stop reason (it drops the refusal category). The Runtime now posts a
+  fixed message for any stop reason other than `end_turn`, and logs the reason.
+- **No automatic fallback model.** Anthropic offers a server-side fallback to an older model after
+  a refusal. It is not enabled, because a run would then mix models. A refusal is recorded as the
+  run's stop reason and counts as a failed run.
+- **`schema_enforcement_failed`** (HTTP 200, output does not match the schema) is handled in step
+  1.3, when structured output exists: discard the output and retry a limited number of times.
+
 ## Sources (consulted 2026-12-12 to 2026-12-13)
 
 Anthropic
@@ -141,3 +192,13 @@ Secondary sources (community reports; evidence of the gate, not authority)
 - AWS re:Post, HTTP 403 "model is not available for this account": https://repost.aws/questions/QU_-WCZSBLQyyYo2VBbkwrqA/amazon-bedrock-http-403-model-is-not-available-for-this-account-when-invoking-claude-fable-5-claude-sonnet-5-claude-opus-4-7-and-claude-opus-4-8
 - AWS re:Post, Anthropic models stay "not available" although the use case is stored: https://repost.aws/questions/QUnPrQ8R5KSWqkgYg0guyhHw/anthropic-models-stay-not-available-for-this-account-although-the-use-case-declaration-is-stored
 - AWS re:Post, Claude Platform subscription "incomplete or revoked": https://repost.aws/questions/QUeNX28VDLQgK8yXl1Oe_PcQ/claude-platform-suddenly-revoked-on-22-jul-no-help-from-support
+
+### Sources for the 2026-12-28 amendment (consulted 2026-12-22 to 2026-12-28)
+
+- Claude Opus 5.6 overview (id, prices, release and retirement dates): https://platform.claude.com/docs/en/models/opus-5-6/overview
+- Claude Opus 5.6 migration guide: https://platform.claude.com/docs/en/models/opus-5-6/migration-guide
+- What's new in Claude Opus 5.6: https://platform.claude.com/docs/en/models/opus-5-6/whats-new-opus-5-6
+- Prompting Claude Opus 5.6: https://platform.claude.com/docs/en/build-with-claude/prompt-engineering/prompting-claude-opus-5-6
+- API and data retention: https://platform.claude.com/docs/en/manage-claude/api-and-data-retention
+- Model deprecations: https://platform.claude.com/docs/en/about-claude/model-deprecations
+- Source code of strands-agents 1.69.0 (installed) and 1.70.0 (wheel): https://pypi.org/project/strands-agents/

@@ -6,6 +6,9 @@
   replaces the with/without-verifier experiment of [ADR-0003](0003-single-agent-plus-verifier.md)
   and [ADR-0008](0008-evidence-bound-judge.md)
 
+> **Amended 2026-12-28:** adds the model freeze and the training-data contamination limit (§9). The
+> regression suite runs on Sonnet 5.6 (ADR-0006).
+
 ## Context
 
 The evaluation planned in CLAUDE.md §5 is 5 synthetic scenarios × 3 runs. It also has follow-ups,
@@ -242,6 +245,22 @@ This is inside Anthropic's 20–50 starting range, and H1 alone (20 tasks) also 
   - pilots and transcript review.
 - **Phase 6:** the full set on AgentCore (replay mode), 3 trials each.
 
+### 9. Model freeze and training-data contamination (added 2026-12-28)
+
+- **Freeze.** The model id and effort of each role are fixed when the pilots end, because the cost
+  threshold and the round limit are set from pilot figures. They stay fixed through the final
+  evaluation. If a change is forced (e.g. a retirement), the pilots and every final run are
+  repeated. Each run already records the exact model id and effort. The regression suite on Sonnet
+  is outside the freeze and never enters the results.
+- **RCAEval may be in the training data.** It has been public since December 2024 and Opus 5.6 was
+  trained on data up to October 2026. We cannot check whether the model saw it. Removing case ids
+  and the benchmark's name lowers the risk of recall, but the service names of Online Boutique and
+  Train Ticket are still recognisable. The thesis states this limit next to the RCAEval accuracy,
+  which could be too high because of it.
+- **H1 does not have this problem.** The 20 synthetic tasks are written after that cutoff. This
+  repository is public, so a model trained later could have seen the scenarios and their expected
+  answers: one more reason for the freeze.
+
 ## Consequences
 
 - H1 rests on 20 tasks instead of 5 and is reported with an honest interval. The thesis can say
@@ -278,3 +297,6 @@ Academic, preprints (2026; some read only in part)
 - Gong et al., *ORCA-bench: How Ready Are Language Model Agents for Oncall?*, arXiv 2607.28545: https://arxiv.org/abs/2607.28545
 - Buljić, *Does Graph Structure Earn Its Place in Microservice Root-Cause Analysis? … What the Benchmark Was Really Measuring*, arXiv 2609.27069 (full text): https://arxiv.org/html/2609.27069v1
 - Husom et al., *Harness Matters: Code Execution versus Analytical Tools for Agentic Root Cause Analysis*, arXiv 2612.24182 (abstract only): https://arxiv.org/abs/2612.24182
+
+Added with the 2026-12-28 amendment
+- Claude Opus 5.6 overview (training data cutoff, consulted 2026-12-28): https://platform.claude.com/docs/en/models/opus-5-6/overview

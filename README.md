@@ -1,7 +1,7 @@
 # agentic-sre
 
 AI incident response for AWS on Amazon Bedrock AgentCore. A single Claude agent (Strands Agents,
-Claude Opus 5.5 through the Claude API)
+Claude Opus 5.6 through the Claude API)
 investigates through MCP tools, an independent verifier challenges its root-cause diagnosis, and
 every step is posted in a Slack thread. **Propose, never apply:** it diagnoses and recommends, and
 can propose a fix as a pull request for a person to review and merge, but it never applies a change.
@@ -34,7 +34,7 @@ Slack alert or @mention
 - **Ports and adapters:** the agent core runs without Slack or AgentCore. Locally it uses a CLI,
   local MCP servers and the Claude API directly; in the cloud it uses AgentCore Runtime, Gateway,
   Memory and Slack.
-- **Model provider:** Claude Opus 5.5 through the Claude API, with no stored key in the cloud (the
+- **Model provider:** Claude Opus 5.6 through the Claude API, with no stored key in the cloud (the
   Runtime authenticates with workload identity federation). Amazon Bedrock is a fallback adapter,
   because Bedrock gates frontier Claude models per account; see
   [ADR-0006](docs/decisions/0006-model-provider-claude-api.md).

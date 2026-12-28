@@ -1,6 +1,6 @@
 # Setup: walking skeleton (steps 1.0b and 1.0c)
 
-Deploys the path Slack @mention → Lambda bridge → AgentCore Runtime (Opus 5.5 through the Claude
+Deploys the path Slack @mention → Lambda bridge → AgentCore Runtime (Opus 5.6 through the Claude
 API) → answer in the thread. Design: ADR-0005 and ADR-0006. Every `terraform apply` creates billed
 AWS resources: run it yourself, after reading the plan.
 
@@ -151,7 +151,8 @@ aws logs tail /aws/lambda/agentic-sre-slack-bridge --since 10m
 aws logs tail /aws/bedrock-agentcore/runtimes/<runtime-id>-DEFAULT --since 10m
 ```
 
-The Runtime logs `answered: seconds=… input_tokens=… output_tokens=…` for every answer.
+The Runtime logs `model finished: stop_reason=… seconds=… input_tokens=… output_tokens=…` for every
+model answer; any stop reason other than `end_turn` means the answer was not shown.
 
 ## Budget action
 

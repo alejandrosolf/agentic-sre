@@ -5,6 +5,10 @@
 - **Amends:** [ADR-0003](0003-single-agent-plus-verifier.md) (verifier role, round limit, final
   output when evidence is insufficient)
 
+> **Amended 2026-12-28 (ADR-0006):** both roles run Claude Opus 5.6 instead of Opus 5.5, and the
+> optional cheaper judge in §6 is Sonnet 5.6 instead of Sonnet 5.5. The risks and mitigations of
+> using the same model in both roles do not change.
+
 ## Context
 
 ADR-0003 pairs one tool-using agent with a verifier that sees only the diagnosis and the cited

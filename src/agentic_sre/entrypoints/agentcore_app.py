@@ -30,6 +30,7 @@ THINKING_MESSAGE = ":hourglass_flowing_sand: Thinking…"
 NO_TOOLS_MESSAGE = "No tools used."
 BUDGET_MESSAGE = "Monthly budget limit reached."
 ERROR_MESSAGE = "Sorry, something went wrong while answering. The error was logged."
+INCOMPLETE_MESSAGE = "The model stopped before finishing its answer, so it is not shown."
 BUDGET_HINTS = ("credit balance", "spend limit", "usage limit")
 
 app = BedrockAgentCoreApp()
@@ -93,14 +94,18 @@ async def answer(prompt: str, channel: str, thread_ts: str) -> None:
     try:
         agent = await asyncio.to_thread(make_agent, model_id, effort)
         result = await agent.invoke_async(prompt)
-        text = str(result).strip() or ERROR_MESSAGE  # Slack rejects an empty block
         usage = result.metrics.accumulated_usage
         log.info(
-            "answered: seconds=%.1f input_tokens=%s output_tokens=%s",
+            "model finished: stop_reason=%s seconds=%.1f input_tokens=%s output_tokens=%s",
+            result.stop_reason,
             time.monotonic() - start,
             usage["inputTokens"],
             usage["outputTokens"],
         )
+        if result.stop_reason == "end_turn":
+            text = str(result).strip() or ERROR_MESSAGE  # Slack rejects an empty block
+        else:  # e.g. refusal: HTTP 200, but the text is missing or cut short
+            text = INCOMPLETE_MESSAGE
     except Exception as exc:
         log.exception("model call failed")
         text = BUDGET_MESSAGE if is_budget_denial(exc) else ERROR_MESSAGE

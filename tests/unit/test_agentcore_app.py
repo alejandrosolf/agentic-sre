@@ -37,11 +37,11 @@ def test_other_errors_are_not_budget_denials() -> None:
 def test_build_model_uses_federation_only_when_configured(monkeypatch) -> None:
     monkeypatch.setenv("ANTHROPIC_API_KEY", "test-key")
     monkeypatch.delenv("ANTHROPIC_FEDERATION_RULE_ID", raising=False)
-    assert build_model("claude-opus-5-5", "high").client.credentials is None
+    assert build_model("claude-opus-5-6", "high").client.credentials is None
 
     monkeypatch.setenv("ANTHROPIC_FEDERATION_RULE_ID", "fdrl_test")
     monkeypatch.setenv("ANTHROPIC_ORGANIZATION_ID", "org_test")
-    model = build_model("claude-opus-5-5", "high")
+    model = build_model("claude-opus-5-6", "high")
     assert isinstance(model.client.credentials, anthropic.WorkloadIdentityCredentials)
     assert model.config["params"] == {"output_config": {"effort": "high"}}
 
@@ -49,18 +49,22 @@ def test_build_model_uses_federation_only_when_configured(monkeypatch) -> None:
 class FakeResult:
     metrics = type("M", (), {"accumulated_usage": {"inputTokens": 1, "outputTokens": 2}})()
 
+    def __init__(self, stop_reason: str) -> None:
+        self.stop_reason = stop_reason
+
     def __str__(self) -> str:
         return " the answer "
 
 
 class FakeAgent:
-    def __init__(self, error: Exception | None = None) -> None:
+    def __init__(self, error: Exception | None = None, stop_reason: str = "end_turn") -> None:
         self.error = error
+        self.stop_reason = stop_reason
 
     async def invoke_async(self, prompt: str) -> FakeResult:
         if self.error:
             raise self.error
-        return FakeResult()
+        return FakeResult(self.stop_reason)
 
 
 def run_answer(monkeypatch, agent: FakeAgent, reject_blocks: bool = False) -> list[tuple]:
@@ -104,6 +108,12 @@ def test_budget_denial_is_the_reply(monkeypatch) -> None:
     method, reply = run_answer(monkeypatch, FakeAgent(denied))[1]
     assert method == "chat.postMessage" and reply["text"] == rt.BUDGET_MESSAGE
     assert "tokens" not in reply["blocks"][1]["elements"][0]["text"]
+
+
+def test_a_refusal_never_shows_the_partial_text(monkeypatch) -> None:
+    _, reply = run_answer(monkeypatch, FakeAgent(stop_reason="refusal"))[1]
+    assert reply["text"] == rt.INCOMPLETE_MESSAGE
+    assert "1/2 tokens" in reply["blocks"][1]["elements"][0]["text"]
 
 
 def test_rejected_blocks_fall_back_to_plain_text(monkeypatch) -> None:
