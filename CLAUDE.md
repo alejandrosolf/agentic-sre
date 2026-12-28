@@ -18,7 +18,9 @@ the user's approval; propose changes as an ADR in `docs/decisions/`.
 - **Every ADR ends with a `Sources` section** listing every doc and article consulted, with URLs and
   the date range consulted; official docs first, community sources marked as secondary. The user
   needs them as thesis references (academic papers on agents, models, MCP and skills come later).
-- **Ask before creating any AWS resource** (Terraform apply, AgentCore, Lambda, etc.).
+- **Ask before creating any AWS resource** (AgentCore, Lambda, etc.). For `envs/dev` the user
+  approves by merging the PR, after reading the plan that CI posts on it: the merge runs the apply.
+  Never merge a PR yourself. Ask first for anything applied from the CLI (bootstrap, emergencies).
   Calling the model (Claude API; Bedrock fallback, ADR-0006) during development is allowed, always
   under the per-run cost cap.
 - **Data:** synthetic scenarios, plus public benchmark data with a permissive licence kept with
@@ -234,8 +236,8 @@ CLI accepts: scenario, an alert or a free question, and a session id (to simulat
   direct code deploy from S3 with `PYTHON_3_14` and lifecycle settings — `_gateway`, `_gateway_target`,
   `_memory`, `_policy_engine`, `_policy`, verified 2026-12-05/12). Region `us-east-1`. State in S3
   with native locking, bucket from a bootstrap stack. Tag `project=agentic-sre` on every resource
-  via `default_tags`. CI applies infra after step `ci/tf-plan-apply`; the CLI is kept for bootstrap
-  and emergencies.
+  via `default_tags`. CI plans on PRs and applies `envs/dev` on merge to `main`; the CLI is kept for
+  bootstrap and emergencies.
 - **Observability (ADR-0009): OpenTelemetry, emitted by Strands**, the only source of traces and
   operational metrics. Follows the `gen_ai.*` conventions where they exist, plus `agentic_sre.*`
   attributes from the metrics hooks: role, request type, round, verifier verdict + reason,
@@ -388,7 +390,8 @@ AWS, tokens) vs a reference commercial license.
   gating on history/spend). Claude Platform on AWS sign-up fails ("registration is incomplete or
   revoked"). The Claude API answers `claude-opus-5-6` (API key; WIF configured in the Console).
   Strands: `AnthropicModel` (`strands.models.anthropic`, extra `strands-agents[anthropic]`);
-  whether it accepts WIF `credentials` via `client_args` is verified in step 1.0b.
+  it accepts WIF `credentials` via `client_args` (verified 2026-12-14, and with Opus 5.6 in the
+  Runtime on 2026-12-28).
 
 ## 8. Repository layout
 
@@ -403,9 +406,11 @@ scenarios/       # sNN_<name>/scenario.yaml + data/ (replay files, expected answ
 eval/            # runner, grader, rubric.md, error-analysis.md, results/
 tests/           # unit/, mcp/, security/, sim/
 infra/terraform/ # bootstrap/ (state bucket), envs/dev, envs/grafana (phase 3)
+infra/slack/     # manifest.yaml: the Slack app manifest
 infra/local/     # docker-compose.yml: grafana/otel-lgtm (ADR-0009)
 infra/grafana/   # dashboards/*.json + local provisioning (ADR-0009)
-docs/            # hours.md, decisions/ (ADRs)
+scripts/         # package.sh: builds the Runtime and Lambda zips
+docs/            # hours.md, decisions/ (ADRs), setup guide
 .claude/skills/  # Claude Code dev skills (ponytail, ponytail-review), vendored, MIT
 ```
 
@@ -414,13 +419,14 @@ docs/            # hours.md, decisions/ (ADRs)
 Thesis defense: **August 2027**.
 
 1. **Local MVP**
-   - 1.0 Foundations: layout, pyproject (uv), ruff, pytest, Python 3.14 smoke test, README, basic CI,
+   - 1.0 Foundations (done): layout, pyproject (uv), ruff, pytest, Python 3.14 smoke test, README, basic CI,
      `.env.example`, `docs/decisions/`.
-   - 1.0b Walking skeleton (ADR-0005, ADR-0006): Slack @mention → Lambda bridge → AgentCore Runtime
-     (Opus 5.5 via the Claude API with WIF, no tools) → Runtime posts in the thread. Terraform bootstrap + stack, budget + action, setup
-     guide, end-to-end test with latency/tokens/cost recorded. The user runs Terraform from the CLI.
-   - 1.0c `ci/tf-plan-apply` (ADR-0005): GitHub OIDC roles (from bootstrap), plan on PRs touching
-     `infra/**` (posted as a comment), apply on merge to `main`, manual `tf-destroy` behind a
+   - 1.0b Walking skeleton (done; ADR-0005, ADR-0006): Slack @mention → Lambda bridge → AgentCore Runtime
+     (Claude API with WIF, no tools) → Runtime posts in the thread. Terraform bootstrap + stack, budget + action, setup
+     guide, end-to-end test with latency/tokens/cost recorded.
+   - 1.0c `ci/tf-plan-apply` (done; ADR-0005): GitHub OIDC roles (from bootstrap), plan on PRs (posted as a
+     comment) and apply on merge to `main` when `infra/terraform/envs/dev/**`, `src/**`,
+     `pyproject.toml`, `uv.lock`, `scripts/package.sh` or the workflow itself changes; manual `tf-destroy` behind a
      protected environment.
    - 1.1 Replay format + simulated clock + scenario 1 (expected answer, 2 follow-ups), schema tests.
      ADR-0010: no AWS-only required fields (external cases fit), `key_sources` and a reference
@@ -447,12 +453,12 @@ Thesis defense: **August 2027**.
    grading, Wilson intervals, pass^3, process metrics and the generated results report, the
    regression workflow, pilots + transcript review
    (`eval/error-analysis.md`), set cost threshold.
-3. **Cloud (ask before every apply):** Terraform for MCP servers on Runtime as Gateway targets,
+3. **Cloud (every apply approved as in §1):** Terraform for MCP servers on Runtime as Gateway targets,
    Gateway created **with semantic search enabled**, Cedar read-only policy, short-term Memory, agent
    Runtime, Observability (ADR-0009: ADOT, Transaction Search, spans in the Runtime log group,
    content redaction, Grafana Cloud export with its own Terraform stack `envs/grafana`,
    `agentic_sre.policy.denied`); AgentCore adapters.
-4. **Slack:** app manifest, bridge Lambda, streaming publisher (plan / task cards / footer), the
+4. **Slack** (app manifest and bridge Lambda already built in 1.0b): streaming publisher (plan / task cards / footer), the
    "@agent open the PR" request in a thread (simulated PR flow until phase 5).
 5. **Real integrations (ADR-0004):** Atlassian site and accounts, scenario seeding, CloudWatch /
    Atlassian / Slack MCP servers behind the Gateway, allowlist + Cedar, `TOOLS_MODE=real` adapter,

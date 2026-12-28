@@ -8,6 +8,9 @@
 > **Amended 2026-12-28:** both roles move from Claude Opus 5.5 to **Claude Opus 5.6**
 > (`claude-opus-5-6`), still through the Claude API. See
 > [Amendment: Claude Opus 5.6](#amendment-2026-12-28-claude-opus-56). The text below is kept as it was decided.
+>
+> **Note (ADR-0010):** "all data is synthetic" below is outdated: the evaluation also uses public
+> benchmark data (RCAEval). The trade-off does not change, because that data is already public.
 
 ## Context
 
@@ -142,7 +145,8 @@ without Anthropic's authorization, which adds to the data-path trade-off above.
 | Structured output model set on the agent from the first call | No 400; the thinking is kept |
 | `claude-sonnet-5-6`: two turns with tool use, then structured output | Works, with the same history-edit retry |
 
-Not tested yet: `claude-opus-5-6` through WIF. The first @mention after the deploy checks it.
+`claude-opus-5-6` through WIF was checked after the deploy (2026-12-28): an @mention was answered
+from the Runtime (`end_turn`, 74 / 374 tokens, 4.8 s).
 
 **Rules that follow:**
 

@@ -9,6 +9,10 @@
 > optional cheaper judge in §6 is Sonnet 5.6 instead of Sonnet 5.5. The risks and mitigations of
 > using the same model in both roles do not change.
 
+> **Amended by [ADR-0010](0010-evaluation-strategy.md) (2026-12-16):** the with/without-verifier
+> experiment mentioned below is dropped. The verifier's value is measured by grading the round-1
+> diagnosis in the same runs.
+
 ## Context
 
 ADR-0003 pairs one tool-using agent with a verifier that sees only the diagnosis and the cited
