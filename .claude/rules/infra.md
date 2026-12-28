@@ -25,8 +25,8 @@ paths:
   with native locking, bucket from a bootstrap stack. Tag `project=agentic-sre` on every resource
   via `default_tags`. CI plans on PRs and applies `envs/dev` on merge to `main`; the CLI is kept for
   bootstrap and emergencies.
-- **CI/CD:** GitHub Actions — lint, unit tests, MCP tests, scenario simulations (mocked model in CI;
-  the real model only on manual dispatch).
+- **CI/CD:** GitHub Actions — lint, unit tests, MCP tests, scenario simulations (mocked model on
+  every PR; the real model only in the regression suite, ADR-0010 §11, from phase 2).
 - **Cost hygiene:** no private VPC, no NAT Gateway; short CloudWatch log retention (3 days); short
   idle timeout on Runtime sessions; spans in the Runtime log group with the same 3-day retention
   (ADR-0009); no Secrets
