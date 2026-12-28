@@ -66,6 +66,10 @@ rules. Do not change a decision there without the user's approval; propose chang
 - **Every PR gets the label `agentic-sre`**, in this repo and in `agentic-sre-demo-infra`, **and the
   user as assignee**: `gh pr create ... --label agentic-sre --assignee @me`. (Agent-opened PRs in the demo repo also get `ai-generated`,
   ADR-0007; the `agentic-sre` label is created there together with the repo.)
+- **Docs change in the same PR as what they describe.** Before opening or updating a PR, check the
+  claims it affects in `README.md` (status, layout, commands), `docs/phase-plan.md`, the setup guide,
+  `.env.example` and `.claude/rules/`. Compare them with the repo, not from memory. The PR
+  description says which docs changed, or that none needed to.
 - Remind the user to update `docs/hours.md` at the end of every work session / phase.
 - Out of scope: multi-agent architecture (future work, see ADR-0003), long-term memory, automatic
   remediation (applying fixes; proposing them as PRs is in scope, ADR-0007), AgentCore Browser,
@@ -160,25 +164,8 @@ Slack in `slack.md`, Python support and Terraform in `infra.md`.
 
 ## 8. Repository layout
 
-```
-src/agentic_sre/
-  core/          # ports, schemas, agent, verifier, pipeline, metrics, prompts
-  adapters/      # models/, tools/, memory/, publishers/  (anthropic, bedrock, mcp, agentcore, slack, console)
-  entrypoints/   # cli.py, agentcore_app.py, slack_bridge/ (Lambda)
-  mcp_servers/   # replay/ (clock, loader), logs_metrics/, changes/, tickets/, runbooks/, github/
-skills/          # <skill-name>/SKILL.md (flat, standard Agent Skills format)
-scenarios/       # sNN_<name>/scenario.yaml + data/ (replay files, expected answer, follow-ups)
-eval/            # runner, grader, rubric.md, error-analysis.md, results/
-tests/           # unit/, mcp/, security/, sim/
-infra/terraform/ # bootstrap/ (state bucket), envs/dev, envs/grafana (phase 3)
-infra/slack/     # manifest.yaml: the Slack app manifest
-infra/local/     # docker-compose.yml: grafana/otel-lgtm (ADR-0009)
-infra/grafana/   # dashboards/*.json + local provisioning (ADR-0009)
-scripts/         # package.sh: builds the Runtime and Lambda zips
-docs/            # hours.md, phase-plan.md, decisions/ (ADRs), setup guide
-.claude/rules/   # topic rules for Claude Code (see the table at the top)
-.claude/skills/  # Claude Code dev skills (ponytail, ponytail-review), vendored, MIT
-```
+The tree is in `README.md` ("Repository layout"), the only copy; `*` there marks what is not built yet.
+Read it before adding a file or folder, and remove the `*` when you build something.
 
 ## 9. Phase plan
 

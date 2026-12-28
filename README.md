@@ -10,7 +10,8 @@ Thesis artifact for the MSc in Computer Science (UAG). Research question: can an
 this in-house, with acceptable accuracy, total cost and effort, as an alternative to buying a
 commercial product?
 
-> **Status:** early development (phase 1, local MVP). Scenario data is
+> **Status:** early development (phase 1, local MVP). Today a Slack mention is answered by Claude from
+> AgentCore Runtime, without tools; the rest of this page describes the full design. Scenario data is
 > synthetic, including the data seeded into real services; the evaluation also uses public
 > benchmark data (RCAEval, MIT licence).
 
@@ -62,35 +63,39 @@ Design decisions: [CLAUDE.md](CLAUDE.md) (summary), [.claude/rules/](.claude/rul
 
 ## Repository layout
 
+`*` marks what is planned and not built yet; [docs/phase-plan.md](docs/phase-plan.md) says when.
+
 ```
 agentic-sre/
 ├── src/agentic_sre/        ← the system, one Python package
-│   ├── core/               ← agent, verifier, pipeline, schemas, metrics, prompts;
+│   ├── core/ *             ← agent, verifier, pipeline, schemas, metrics, prompts;
 │   │                         knows nothing about Slack or AWS (ports and adapters)
 │   ├── adapters/           ← swappable implementations of each port
-│   │   ├── models/         ← Claude API (API key or workload identity) / Bedrock
-│   │   ├── publishers/     ← console / Slack
-│   │   ├── tools/          ← MCP client (local replay servers or AgentCore Gateway)
-│   │   └── memory/         ← session in a local file / AgentCore Memory
-│   ├── entrypoints/        ← how it starts: cli.py, agentcore_app.py,
-│   │   └── slack_bridge/     and the Slack bridge Lambda
-│   └── mcp_servers/        ← our replay MCP servers
+│   │   ├── models/         ← Claude API (API key or workload identity), Bedrock *
+│   │   ├── publishers/     ← Slack, console *
+│   │   ├── tools/ *        ← MCP client (local replay servers or AgentCore Gateway)
+│   │   └── memory/ *       ← session in a local file / AgentCore Memory
+│   ├── entrypoints/        ← how it starts: agentcore_app.py (Runtime), cli.py *
+│   │   └── slack_bridge/   ← the Slack bridge Lambda
+│   └── mcp_servers/ *      ← our replay MCP servers
 │       ├── replay/         ← shared: simulated clock, scenario loader
 │       └── logs_metrics/ changes/ tickets/ runbooks/ github/
-├── skills/                 ← the agent's SKILL.md files (diagnostic procedures)
-├── scenarios/              ← per task: replay data, expected answer, follow-ups;
+├── skills/ *               ← the agent's diagnostic procedures, <skill-name>/SKILL.md
+├── scenarios/ *            ← per task, sNN_<name>/: scenario.yaml (expected answer, follow-ups)
+│                             and data/ (replay files);
 │                             external/ holds the RCAEval converter and pinned selection
-├── eval/                   ← runner, grader, rubric.md, error-analysis.md, results/
-├── tests/                  ← unit/ (fast), mcp/ (servers), security/ (injection, writes),
-│                             sim/ (scenarios with a mocked model)
+├── eval/ *                 ← runner, grader, rubric.md, error-analysis.md, results/
+├── tests/                  ← unit/ (fast), mcp/ * (servers), security/ * (injection, writes),
+│                             sim/ * (scenarios with a mocked model)
 ├── infra/
-│   ├── terraform/          ← bootstrap/ (state bucket), envs/dev/ (the stack),
-│   │                         envs/grafana/ (dashboards in Grafana Cloud)
+│   ├── terraform/          ← bootstrap/ (state bucket, CI roles), envs/dev/ (the stack),
+│   │                         envs/grafana/ * (dashboards in Grafana Cloud)
 │   ├── slack/              ← Slack app manifest
-│   ├── local/              ← docker compose for the local observability stack
-│   └── grafana/            ← dashboards as JSON
+│   ├── local/ *            ← docker compose for the local observability stack
+│   └── grafana/ *          ← dashboards as JSON
 ├── scripts/                ← packaging (Runtime and Lambda zips)
-├── docs/                   ← hours.md, phase-plan.md, setup guides, decisions/ (ADRs)
+├── docs/                   ← hours.md, phase-plan.md, setup guide, decisions/ (ADRs)
+├── .github/workflows/      ← CI, Terraform plan and apply, manual destroy
 ├── .claude/rules/          ← design rules per topic, loaded by Claude Code on demand
 └── .claude/skills/         ← Claude Code dev skills (not used by the agent)
 ```
@@ -112,6 +117,8 @@ uv run pytest -m live_model   # tests that call a real model (cost money)
 
 Copy `.env.example` to `.env` and fill in your AWS profile, model IDs and Claude API key before
 running anything against a real model. Never commit credentials.
+
+To deploy the Slack and AWS parts, follow [docs/setup-walking-skeleton.md](docs/setup-walking-skeleton.md).
 
 ## License
 
