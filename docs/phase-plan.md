@@ -16,8 +16,8 @@ Thesis defense: **August 2027**.
      `pyproject.toml`, `uv.lock`, `scripts/package.sh` or the workflow itself changes; manual `tf-destroy` behind a
      protected environment.
    - 1.1 Replay format + simulated clock + scenario 1 (expected answer, 2 follow-ups), schema tests.
-     ADR-0010: no AWS-only required fields (external cases fit), `key_sources` and a reference
-     solution per task.
+     ADR-0010: no AWS-only required fields (external cases fit), `key_sources`, a `split`
+     (`development` | `held_out`) and a reference solution per task.
    - 1.2 Four local MCP servers serving scenario 1, with tests.
    - 1.3 Vertical slice: the agent end-to-end with the `logs_metrics` server (ports, Claude API model
      adapter, structured output, console publisher, per-run metrics, cost cap, auto-grader, CLI).
@@ -38,7 +38,8 @@ Thesis defense: **August 2027**.
    3 controls, the RCAEval converter + seeded selection (ADR-0010), injection variants (including
    ADR-0007 tests a and c), eval runner (all tasks × 3 + 10 follow-ups) with fix grading, round-1
    grading, Wilson intervals, pass^3, process metrics and the generated results report, the
-   regression workflow, pilots + transcript review
+   automatic regression suite on PRs with its baseline and gate (ADR-0010 §11), pilots on the
+   development tasks only + transcript review
    (`eval/error-analysis.md`), set cost threshold.
 3. **Cloud (every apply approved as in §1):** Terraform for MCP servers on Runtime as Gateway targets,
    Gateway created **with semantic search enabled**, Cedar read-only policy, short-term Memory, agent

@@ -84,7 +84,8 @@ agentic-sre/
 ├── scenarios/ *            ← per task, sNN_<name>/: scenario.yaml (expected answer, follow-ups)
 │                             and data/ (replay files);
 │                             external/ holds the RCAEval converter and pinned selection
-├── eval/ *                 ← runner, grader, rubric.md, error-analysis.md, results/
+├── eval/ *                 ← runner, grader, rubric.md, error-analysis.md, results/,
+│                             regression/ (baseline)
 ├── tests/                  ← unit/ (fast), mcp/ * (servers), security/ * (injection, writes),
 │                             sim/ * (scenarios with a mocked model)
 ├── infra/

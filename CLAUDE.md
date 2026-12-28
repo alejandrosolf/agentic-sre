@@ -147,9 +147,13 @@ Rules that hold everywhere (details in `agent-core.md`):
 - **Task set (ADR-0010):** 20 synthetic (5 base, 12 variants, 3 controls) + 10 RCAEval, 3 trials each.
 - **Cause categories (fixed list of 5):** `resource_exhaustion`, `faulty_deployment`,
   `dependency_degradation`, `config_or_certificate`, `traffic_surge`, plus an `inconclusive` flag.
-- **H1:** accuracy ≥ 70 % over the 20 synthetic tasks, mean time < 3 min, mean cost ideally < US$1.
+- **H1:** accuracy ≥ 70 % over the 20 synthetic tasks and also over the 14 held-out ones, mean time
+  < 3 min, mean cost ideally < US$1.
 - **H2 (ADR-0007):** the system cannot apply changes, only propose them through a PR.
 - **No hints to the agent:** the scenario id never appears in a prompt or a tool argument.
+- **Never run the agent on `held_out` tasks before the final evaluation**, and never tune to them.
+  Pilots and regression use the 6 `development` tasks (ADR-0010 §10).
+- **Regression suite:** automatic on PRs that change the agent's behaviour (phase 2, ADR-0010 §11).
 - Model ids and effort are frozen when the pilots end.
 
 ## 6. Build vs buy

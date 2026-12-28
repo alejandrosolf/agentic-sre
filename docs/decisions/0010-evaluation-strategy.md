@@ -8,6 +8,10 @@
 
 > **Amended 2026-12-28:** adds the model freeze and the training-data contamination limit (§9). The
 > regression suite runs on Sonnet 5.6 (ADR-0006).
+>
+> **Amended 2026-12-28 (second change):** tasks are split into development and held-out, and H1 accuracy
+> must reach 70 % on both the 20 synthetic and the 14 held-out tasks (§10, changes §3). The
+> regression suite runs automatically on pull requests instead of by hand (§11, replaces §6).
 
 ## Context
 
@@ -217,7 +221,7 @@ This is inside Anthropic's 20–50 starting range, and H1 alone (20 tasks) also 
 - Each task has a **reference solution**: the expected answer with the evidence that supports
   it, written and checked before the first run.
 
-### 6. Regression suite
+### 6. Regression suite (replaced by §11)
 
 - 4 tasks (3 synthetic, one per main category, plus the alert-noise control), run with Sonnet
   on manual dispatch in GitHub Actions after changes to prompts, skills, schemas or tools. The
@@ -261,6 +265,72 @@ This is inside Anthropic's 20–50 starting range, and H1 alone (20 tasks) also 
   repository is public, so a model trained later could have seen the scenarios and their expected
   answers: one more reason for the freeze.
 
+### 10. Development and held-out tasks (added 2026-12-28)
+
+If we adjust prompts, skills or limits by looking at tasks that also count for H1, H1 measures how
+well we tuned to them. The regression suite would make this worse, because it runs on every change.
+So each task belongs to one split, a required field of the scenario format (`development` or
+`held_out`):
+
+| Split | Synthetic tasks | Used for |
+|---|---|---|
+| `development` (6) | 5 base scenarios, alert-noise control | building the agent, pilots, regression suite |
+| `held_out` (14) | 12 variants, evidence-gap and traffic-surge controls | final evaluation only |
+
+- The 10 RCAEval tasks are held out too. The check that a converted case stays under the cost cap
+  (§1) uses a case outside the 10 selected ones.
+- **The agent never runs on a held-out task before the final evaluation.** Until then only code
+  checks them: the schema, the replay servers and the reference solution. The runner refuses
+  held-out tasks unless it is started in final-evaluation mode.
+- If a held-out task turns out to be broken in the final evaluation, it is fixed and its trials are
+  repeated, and the report says so. Prompts, skills and limits do not change in response to held-out
+  results. If they had to, every final run would be repeated and the results labelled as no longer
+  held out.
+- **H1 accuracy is met only if both figures reach 70 %:** the 20 synthetic tasks and the 14 held-out
+  ones. Each is reported with its own interval (at 70 % observed: 48–85 % and 44–87 %). This is fixed
+  now, before any result exists, and replaces the single figure in §3.
+- **Limit:** the same people write the base scenarios, the variants and the prompts, and a variant
+  shares its fault type with a base scenario. Held-out here means "never used for tuning", not
+  "independent". RCAEval covers independence.
+
+### 11. Automatic regression suite (added 2026-12-28, replaces §6)
+
+Anthropic recommends automated evals in CI/CD, "running on each agent change and model upgrade". The
+agent is evaluated before a change is merged, not after.
+
+- **Every PR:** lint, unit tests and simulations with a mocked model, as today. No model cost.
+- **PRs that change the agent's behaviour** (prompts, skills, schemas, tools, pipeline, regression
+  scenarios): up to 4 development tasks × 3 trials on Sonnet 5.6: base scenarios with different
+  main causes, plus the alert-noise control. If fewer than 4 are stable, the
+  suite is smaller. Drafts and forks do not run it. A new push cancels the run in progress. Manual dispatch stays available.
+- **Gate:** the check fails if any task fails 2 or more of its 3 trials.
+  - It catches large breaks only. With 4 tasks that each pass 95 % of the time, it blocks a good PR
+    about 3 % of the time; at 90 % it would be 11 %. A task that drops to 50 % is caught half of the
+    time.
+  - So a task enters the suite only after passing 9 of 9 trials on Sonnet, and leaves it if it
+    proves unstable. 3 of 3 is not enough: a task that passes 80 % of the time gets 3 of 3 about half
+    of the time, and 9 of 9 about 13 %. Smaller drops are read in the table, not enforced.
+- **Report:** a PR comment compares the run with the baseline: accuracy, cost, time and tool calls
+  per task.
+- **Baseline:** `eval/regression/baseline.json`, committed. It holds the results per task, the commit
+  and the model id. A PR that changes behaviour on purpose updates it, so the new level is reviewed
+  like any other change and `main` needs no extra run.
+- **Cost:** at most 12 runs, an estimated US$3–6 per execution at half of the Opus estimate in §7, replaced by
+  measured figures in phase 2. A cap per workflow stops the suite, on top of the cap per run. A
+  capped suite is reported as incomplete and does not pass.
+- **Changing an evaluation model** (`AGENT_MODEL_ID`, `VERIFIER_MODEL_ID`) is not covered: a suite on
+  Sonnet says nothing about Opus. That change repeats the pilots with the new model (§9).
+- **Implementation notes for phase 2:**
+  - The workflow has no `paths:` filter. A required check skipped by path filtering stays pending
+    and blocks the merge, while a job skipped with `if` reports success. A first job detects the
+    changed paths.
+  - It authenticates to the Claude API with workload identity federation from GitHub Actions, so no
+    API key is stored. The rule must match this repository's subject only, and the job needs
+    its own federation rule and a workspace with a spend limit.
+- **When the thesis can call the project "eval-driven":** the evals are written before the
+  capability (scenario 1 before the agent), and a change is accepted or rejected by their
+  result. Until this suite exists the accurate wording is "designed for".
+
 ## Consequences
 
 - H1 rests on 20 tasks instead of 5 and is reported with an honest interval. The thesis can say
@@ -300,3 +370,6 @@ Academic, preprints (2026; some read only in part)
 
 Added with the 2026-12-28 amendment
 - Claude Opus 5.6 overview (training data cutoff, consulted 2026-12-28): https://platform.claude.com/docs/en/models/opus-5-6/overview
+- Anthropic, *Demystifying evals for AI agents* (eval-driven development, regression evals, CI/CD; read again 2026-12-28): https://www.anthropic.com/engineering/demystifying-evals-for-ai-agents
+- GitHub Docs, troubleshooting required status checks (skipped workflows and jobs, consulted 2026-12-28): https://docs.github.com/en/pull-requests/collaborating-with-pull-requests/collaborating-on-repositories-with-code-quality-features/troubleshooting-required-status-checks
+- Claude API, workload identity federation and its GitHub Actions guide (consulted 2026-12-28): https://platform.claude.com/docs/en/manage-claude/workload-identity-federation, https://platform.claude.com/docs/en/manage-claude/wif-providers/github-actions

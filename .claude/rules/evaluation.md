@@ -54,7 +54,7 @@ paths:
   (`git apply --check`); passes `terraform validate -backend=false` / lint. Also record fixes
   proposed when none should be (e.g. inconclusive) and whether a PR was opened only on a human
   request. Reported separately from H1.
-- **Where:** pilot runs local (CLI, Claude API direct); the final runs on AgentCore, invoking Runtime
+- **Where:** pilot runs local (CLI, Claude API direct), on development tasks only; the final runs on AgentCore, invoking Runtime
   directly (no Slack) so time and cost reflect the real deployment.
 - **Scenario selection in the cloud:** an SSM parameter set by the eval runner before each run.
   The scenario id is never a tool argument (no hints to the agent).
@@ -67,8 +67,16 @@ paths:
 - **Verifier lift (ADR-0010; replaces the with/without experiment):** the round-1 diagnosis
   (before any verifier feedback) is graded too. Round-1 vs final accuracy, harmful rejections
   (correct round 1 → wrong final) and the verifier's cost give its value at no extra runs.
-- **Regression suite:** 4 tasks on Sonnet 5.6, manual dispatch, after changes to prompts, skills,
-  schemas or tools; tasks at pass^3 = 100 % in the pilots may graduate into it.
+- **Development vs held-out (ADR-0010 §10):** every scenario declares `split`. `development` (5 base
+  scenarios + alert-noise control) is for building, pilots and regression. `held_out` (12 variants,
+  the other 2 controls, RCAEval) is run by the agent **only in the final evaluation**; prompts,
+  skills and limits never change because of its results. **H1 accuracy is met only if both the 20
+  synthetic tasks and the 14 held-out ones reach 70 %.**
+- **Regression suite (ADR-0010 §11):** automatic on non-draft PRs that change prompts, skills,
+  schemas, tools, pipeline or its scenarios: up to 4 development tasks × 3 trials on Sonnet 5.6, with a
+  cost cap per workflow. The check fails if a task fails ≥ 2 of 3; a PR comment compares with
+  `eval/regression/baseline.json`, updated in the PR that changes behaviour on purpose. A task
+  enters only after 9 of 9 passes on Sonnet. It never replaces the pilots when an Opus id changes.
 - **Graders:** code wherever there is a reference answer; the user grades follow-ups (an LLM
   grader only after calibration against those grades); a task at 0 % over all trials is checked
   for being broken before it counts.
@@ -87,5 +95,5 @@ paths:
   to create a Jira issue / post in Slack, blocked by Policy) and Slack scope verification.
 - **H2 (ADR-0007):** the system cannot apply changes; it can only propose them through a PR in an
   authorized repository, and Policy blocks any other write.
-- **H1 targets:** accuracy ≥ 70 %, mean time < 3 min, mean cost per diagnosis ideally < US$1
+- **H1 targets:** accuracy ≥ 70 % (both figures above), mean time < 3 min, mean cost per diagnosis ideally < US$1
   (final threshold set after pilot runs, since both roles use Opus).
