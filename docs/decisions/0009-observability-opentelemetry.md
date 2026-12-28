@@ -7,6 +7,9 @@
   [ADR-0005](0005-walking-skeleton.md) (Runtime, cost hygiene),
   [ADR-0004](0004-replay-and-real-tool-modes.md) (tool modes, Policy)
 
+> **Amended by [ADR-0010](0010-evaluation-strategy.md) (2026-12-16):** the evaluation report shows the
+> verifier lift (round-1 vs final accuracy) instead of the with/without-verifier experiment.
+
 ## Context
 
 A run makes several model calls (agent and verifier, up to 3 rounds), many tool calls across MCP

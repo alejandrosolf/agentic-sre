@@ -28,5 +28,5 @@ jobs:
       - name: Format check
         run: uv run ruff format --check .
 
-      - name: Tests (no Bedrock)
+      - name: Tests (no model calls)
         run: uv run pytest

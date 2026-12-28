@@ -10,8 +10,9 @@ Thesis artifact for the MSc in Computer Science (UAG). Research question: can an
 this in-house, with acceptable accuracy, total cost and effort, as an alternative to buying a
 commercial product?
 
-> **Status:** early development (phase 1, local MVP). All data is synthetic, including the data
-> seeded into real services.
+> **Status:** early development (phase 1, local MVP). Scenario data is
+> synthetic, including the data seeded into real services; the evaluation also uses public
+> benchmark data (RCAEval, MIT licence).
 
 ## How it works
 
@@ -40,7 +41,7 @@ Slack alert or @mention
   [ADR-0006](docs/decisions/0006-model-provider-claude-api.md).
 - **Two tool modes** (`TOOLS_MODE`), same agent and verifier
   ([ADR-0004](docs/decisions/0004-replay-and-real-tool-modes.md)):
-  - `replay`: our own MCP servers replay pre-recorded synthetic data per scenario, with a simulated
+  - `replay`: our own MCP servers replay pre-recorded data per scenario, with a simulated
     clock, so evaluation runs are reproducible while the agent still reasons and calls tools for real.
   - `real`: official MCP servers (AWS CloudWatch, Atlassian Jira/Confluence, Slack) against real
     services, with each scenario seeded into them. Used for the demo and to show tools are swappable.
