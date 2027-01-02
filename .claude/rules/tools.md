@@ -36,6 +36,14 @@ paths:
     Each PR links the Slack thread and summarizes evidence and the verifier's verdict.
 - **Simulated clock:** each scenario defines its incident time; tools resolve relative ranges
   ("last 30 min") against that time, never wall-clock time.
+- **Replay format (ADR-0004):** `scenarios/sNN_<name>/` has `scenario.yaml` (id, split, incident
+  time, alert), `expected.yaml` (the answer) and `data/`. MCP servers receive only `incident_time`
+  and `data/`, and never open `expected.yaml`. A missing data file is an empty source; records later
+  than `incident_time` are rejected.
+- **Realistic results:** noisy logs, filtered and size-capped output that says when it was cut,
+  tickets and runbooks with Jira- and Confluence-like fields.
+- **No RAG:** plain filters and word search in `tickets` and `runbooks`; no embeddings, no vector
+  store. (The Gateway's semantic tool search is a different thing and stays.)
 
 ## Verified facts
 

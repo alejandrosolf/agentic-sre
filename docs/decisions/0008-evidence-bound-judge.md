@@ -13,6 +13,8 @@
 > experiment mentioned below is dropped. The verifier's value is measured by grading the round-1
 > diagnosis in the same runs.
 
+> **Amended 2027-01-02:** a root cause must cite evidence of the current incident, checked in code (§3).
+
 ## Context
 
 ADR-0003 pairs one tool-using agent with a verifier that sees only the diagnosis and the cited
@@ -106,6 +108,16 @@ the diagnosis it checks that:
 - **Every failed citation is logged and recorded** in the run's metrics: round, tool, query,
   snippet and reason. Fabricated or miscopied evidence is a result the thesis reports, not just an
   internal retry.
+
+**Evidence of the current incident (2027-01-02).** A diagnosis that names a root cause must cite at
+least one log, metric, trace or change. Tickets, runbooks and repository files can support a cause,
+but not be its only evidence.
+
+- Why: a prior ticket with the same symptoms can suggest the right words for the wrong incident.
+- Code knows the kind of evidence from the tool that returned it. In real mode, that mapping is
+  defined together with the tool allowlist (phase 5).
+- A failure is handled like a failed citation, with the reason `no_current_evidence`.
+- It does not apply to an `inconclusive` answer or to a point answer without a root cause.
 
 ### 4. Up to 3 rounds, with an early stop
 

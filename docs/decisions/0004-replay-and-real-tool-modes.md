@@ -8,6 +8,9 @@
   write flow (pull requests on the demo infra repo, called by pipeline code) and a sixth server,
   `github` (replay and official). The defense in depth below still denies every other write.
 
+> **Amended 2027-01-02:** adds the replay format, the realism rules and plain-text search (no
+> embeddings) for `tickets` and `runbooks`.
+
 ## Context
 
 The quantitative evaluation needs reproducibility, so it runs against our own MCP servers replaying
@@ -29,6 +32,40 @@ servers.
 
 Prompts and skills must therefore describe **what to look for** (logs, metrics, alarms, deployment
 events, prior tickets, runbooks), not hard-code tool names of one mode.
+
+### Replay format (2027-01-02)
+
+One folder per task, `scenarios/sNN_<name>/`:
+
+| File | Content | Read by |
+|---|---|---|
+| `scenario.yaml` | `id`, `split`, `incident_time`, `alert` | runner; the MCP servers take only `incident_time` |
+| `expected.yaml` | `expected` (cause, component, contributing factor, fix), `key_sources`, `reference_solution` (evidence, causes ruled out), `follow_ups` | runner and graders only |
+| `data/logs.jsonl` | `ts`, `service`, `level`, `message`, optional `attributes` | `logs_metrics` |
+| `data/metrics.csv` | `ts`, `service`, `metric`, `value`, `unit` | `logs_metrics` |
+| `data/changes.yaml` | `ts`, `service`, `kind`, `version`, `summary` | `changes` |
+| `data/tickets.yaml` | `id`, `created`, `status`, `title`, `body`, plus Jira-like fields | `tickets` |
+| `data/runbooks/*.md` | Confluence-like pages | `runbooks` |
+
+- **The answer is a separate file.** The MCP servers never open `expected.yaml` and it is not
+  deployed with them, so a server bug cannot leak the answer to the agent.
+- **A missing data file is an empty source**, because RCAEval cases have no tickets, runbooks or
+  changes. Loading fails if a source named in `key_sources` is empty, so a misspelled file name
+  does not pass as an empty source.
+- **Times are absolute, in UTC.** Loading rejects any record later than `incident_time`; the RCAEval
+  converter (phase 2) cuts its data there and adds a file for traces, which no synthetic task has.
+- **No field is AWS-only.** Platform events go in `logs.jsonl` with the origin in `attributes`.
+  For example, an ECS task state change has `attributes.source: ecs`: in AWS these events reach
+  CloudWatch Logs through EventBridge, not through the application log.
+- **Simulated clock:** "last 30 min" ends at `incident_time`. Wall-clock time is never read.
+
+**Replay must look like the real thing:** logs contain noise, and tools filter, cap the size of
+what they return and say when a result was cut.
+
+**No RAG.** `tickets` and `runbooks` use field filters and plain word search: no embeddings and no
+vector store. A task has a handful of documents, so retrieval is not what the thesis measures. RAG
+is future work. This does not affect the Gateway's semantic *tool* search (below), which picks
+tools, not incident data.
 
 ### Scenario seeding for real mode
 
@@ -85,7 +122,8 @@ A seeding script loads each scenario into the real services so real mode also ha
      `im:*`/`mpim:*`), and from barriers 1–2 below. Any extra read scope required by the official
      server's tools (e.g. search) is reviewed and recorded in phase 5. No `chat:write` user scope.
    - The token is stored in Secrets Manager / AgentCore Identity, never in the repo.
-4. **Grafana:** out of scope (overlaps with CloudWatch); future work.
+4. **Grafana:** out of scope (overlaps with CloudWatch); future work. The same holds for Prometheus
+   and Loki as sources of incident data (2027-01-02).
 
 ### Read-only with real tools: defense in depth
 
@@ -143,3 +181,9 @@ Official servers likely push the catalog past 30–50 tools, which meets ADR-000
 - AgentCore Gateway outbound auth: https://docs.aws.amazon.com/bedrock-agentcore/latest/devguide/gateway-outbound-auth.html
 - AgentCore Policy common patterns: https://docs.aws.amazon.com/bedrock-agentcore/latest/devguide/policy-common-patterns.html
 - CloudWatch Logs PutLogEvents: https://docs.aws.amazon.com/AmazonCloudWatchLogs/latest/APIReference/API_PutLogEvents.html
+
+Replay format (consulted 2027-01-02)
+- Amazon ECS, OutOfMemoryError errors: https://docs.aws.amazon.com/AmazonECS/latest/developerguide/out-of-memory.html
+- Amazon ECS, task state change events: https://docs.aws.amazon.com/AmazonECS/latest/developerguide/ecs_task_events.html
+- AWS re:Post, *Why has my Amazon ECS task stopped?* (exit code 137 is SIGKILL, not only OOM): https://repost.aws/knowledge-center/ecs-task-stopped
+- AWS Containers blog, ECS lifecycle events in CloudWatch Logs Insights (2023-12-14): https://aws.amazon.com/blogs/containers/effective-use-amazon-ecs-lifecycle-events-with-amazon-cloudwatch-logs-insights/

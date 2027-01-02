@@ -81,8 +81,8 @@ agentic-sre/
 │       ├── replay/         ← shared: simulated clock, scenario loader
 │       └── logs_metrics/ changes/ tickets/ runbooks/ github/
 ├── skills/ *               ← the agent's diagnostic procedures, <skill-name>/SKILL.md
-├── scenarios/ *            ← per task, sNN_<name>/: scenario.yaml (expected answer, follow-ups)
-│                             and data/ (replay files);
+├── scenarios/ *            ← per task, sNN_<name>/: scenario.yaml (alert, incident time),
+│                             expected.yaml (answer, follow-ups) and data/ (replay files);
 │                             external/ holds the RCAEval converter and pinned selection
 ├── eval/ *                 ← runner, grader, rubric.md, error-analysis.md, results/,
 │                             regression/ (baseline)

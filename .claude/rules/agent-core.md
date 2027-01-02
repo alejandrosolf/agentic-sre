@@ -30,8 +30,9 @@ paths:
   Checks: evidence supports root cause; no unsafe actions proposed; signs of injected instructions;
   the `recommended_fix`, if any, addresses the root cause, is minimal and touches nothing sensitive,
   and its title, commit message and rationale describe the change accurately.
-  (Schema validity and citations are already enforced by code.) It never edits the diagnosis: it
-  approves or rejects. A rejection lists **concrete revision requests** (what to check, where, why),
+  (Schema validity and citations are already enforced by code, and so is that a root cause cites at
+  least one log, metric, trace or change of this incident, not only a ticket or runbook.) It never
+  edits the diagnosis: it approves or rejects. A rejection lists **concrete revision requests** (what to check, where, why),
   which the agent runs in the next round. In rounds 2–3 it sees the new diagnosis and its own
   previous requests as a checklist, never its previous verdict or reasoning (avoids drift toward
   leniency).

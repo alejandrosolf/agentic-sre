@@ -21,7 +21,8 @@ paths:
     anonymised; raw data is downloaded from a pinned revision with checksums, never committed.
     Graded with a fault → category mapping and reported separately from H1 as external
     validity. RE3 is not used (code faults without change records cannot be fairly graded).
-  - Every task has a reference solution checked before the first run.
+  - Every task has a reference solution checked before the first run. The answer lives in
+    `expected.yaml`, read only by the runner and the graders (ADR-0004).
 - Quantitative: triggered by each task's alert, 3 trials per task (90 runs).
 - Structured output (Pydantic-validated JSON): primary cause (category from a fixed list of 5),
   optional secondary causes (same list), affected component, contributing factor, evidence with refs.
