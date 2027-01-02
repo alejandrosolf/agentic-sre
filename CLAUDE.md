@@ -74,7 +74,8 @@ rules. Do not change a decision there without the user's approval; propose chang
 - Out of scope: multi-agent architecture (future work, see ADR-0003), long-term memory, automatic
   remediation (applying fixes; proposing them as PRs is in scope, ADR-0007), AgentCore Browser,
   AgentCore Code Interpreter, Grafana as a tool the agent queries (future work, see ADR-0004;
-  Grafana as *our* observability backend is in scope, ADR-0009).
+  Grafana as *our* observability backend is in scope, ADR-0009), Prometheus or Loki as incident
+  sources, RAG (embeddings or a vector store; future work, ADR-0004).
 - **Ask before creating any account, resource or credential** for real integrations (Atlassian site,
   Slack users/tokens, CloudWatch data, the `agentic-sre-demo-infra` repo, the GitHub App and its
   key, secrets).
@@ -102,7 +103,8 @@ Alert / @mention
        independent tool calls in one turn run in parallel (ConcurrentToolExecutor)
   → Pydantic schema validation (deterministic, in code)
   → Citation check (deterministic, in code): every cited tool call happened in this run and the
-       snippet appears verbatim in its output; a failure rejects at once, without the verifier
+       snippet appears verbatim in its output, and a root cause cites evidence of this incident, not
+       only a prior ticket; a failure rejects at once, without the verifier
   → Verifier (Opus, no tools): every root-cause diagnosis; point answers without root cause skip it
        on rejection → concrete revision requests → agent does another round
        (MAX 3 investigation rounds; early stop if a round adds no new cited evidence)
