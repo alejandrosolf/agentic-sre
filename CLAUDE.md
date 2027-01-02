@@ -158,8 +158,8 @@ Rules that hold everywhere (details in `agent-core.md`):
 
 ## 6. Build vs buy
 
-`docs/hours.md` logs development hours per phase. Later: TCO analysis (dev hours, maintenance,
-AWS, tokens) vs a reference commercial license.
+`docs/hours.md` logs development hours per phase and monthly costs (AWS, Claude API).
+Later: TCO analysis (dev hours, maintenance, AWS, tokens) vs a reference commercial license.
 
 ## 7. Verified platform facts
 
