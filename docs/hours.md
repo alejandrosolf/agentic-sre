@@ -17,15 +17,25 @@ Categories: `design`, `dev`, `test`, `infra`, `eval`, `docs`, `ops/maintenance`.
 | 2026-12-20 | 1.0c – CI plan/apply | infra, dev, test, docs | 1.0 | GitHub OIDC roles, plan/apply/destroy workflows, Slack secrets out of Terraform state, signing-secret reload, reproducible zips (PR #11) |
 | 2026-12-20 | 1.0b – Walking skeleton (Slack answer) | design, dev, test, ops/maintenance, docs | 1.0 | Slack secret rotation and app scopes cleanup, answer as a second thread reply with a footer, Slack block checks (PR #12) |
 | 2026-12-28 | 1.x – Opus 5.6 and docs | design, dev, test, docs | 1.0 | Opus 5.6 migration and live checks, unfinished answers never shown, model freeze (PR #13); stale docs cleanup (PR #14); CLAUDE.md split into topic rules (PR #15) |
+| 2026-12-28 | 2 – Evaluation strategy (regression) | design, eval, docs | 1.0 | README layout and docs-in-the-same-PR rule (PR #16); development/held-out split and automatic regression suite in ADR-0010 (PR #17) |
 
 ## Totals per phase
 
 | Phase | Hours |
 |---|---|
 | 1 – Local MVP (steps 1.0–1.4) | 13.0 |
-| 2 – Local evaluation | 1.0 |
+| 2 – Local evaluation | 2.0 |
 | 3 – Cloud (AgentCore) | |
 | 4 – Slack | |
 | 5 – Real integrations | 0.5 |
 | 6 – Final evaluation + TCO | |
-| **Total** | **14.5** |
+| **Total** | **15.5** |
+
+## Monthly costs
+
+Amounts in the currency of each bill. AWS before credits is the figure the TCO needs;
+usage inside the AWS Free Tier counts as zero in both columns.
+
+| Month | AWS before credits | AWS after credits (charged) | Claude API | Notes |
+|---|---|---|---|---|
+| 2026-12 | MXN 0.46 | MXN 0.46 | US$0.19 | Walking skeleton (no tools, no verifier) and Opus 5.6 migration checks. No AWS credits applied |
